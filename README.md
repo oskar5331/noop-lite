@@ -10,3 +10,4 @@ License 1.0.0 (see LICENSE, NOTICE, ATTRIBUTION.md). Personal, non-commercial us
 - Plan and scope: [docs/PLAN.md](docs/PLAN.md)
 - Where each module came from upstream: [UPSTREAM.md](UPSTREAM.md)
 - Protocol reference: [docs/protocol/](docs/protocol/)
+- App layer copy/trim spec: [docs/APP_TRIM.md](docs/APP_TRIM.md)
