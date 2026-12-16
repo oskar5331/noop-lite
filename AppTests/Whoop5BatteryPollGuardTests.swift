@@ -17,7 +17,7 @@ final class Whoop5BatteryPollGuardTests: XCTestCase {
 
     private func managerSource() throws -> String {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        return try String(contentsOf: root.appendingPathComponent("Strand/BLE/BLEManager.swift"),
+        return try String(contentsOf: root.appendingPathComponent("App/Sources/BLE/BLEManager.swift"),
                           encoding: .utf8)
     }
 

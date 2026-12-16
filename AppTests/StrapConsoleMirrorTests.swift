@@ -16,10 +16,10 @@ import XCTest
 final class StrapConsoleMirrorTests: XCTestCase {
 
     private func bleManagerSource() throws -> String {
-        // StrandTests/<this file> → repo root → Strand/BLE/BLEManager.swift
+        // AppTests/<this file> → repo root → App/Sources/BLE/BLEManager.swift
         let here = URL(fileURLWithPath: #filePath)
         let root = here.deletingLastPathComponent().deletingLastPathComponent()
-        let url = root.appendingPathComponent("Strand/BLE/BLEManager.swift")
+        let url = root.appendingPathComponent("App/Sources/BLE/BLEManager.swift")
         return try String(contentsOf: url, encoding: .utf8)
     }
 
