@@ -10,22 +10,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Package tests run on Linux (the same Docker image tools/linux-swift/test.sh uses locally), so the
+  # scarce macOS runners are only needed for the iOS job.
   packages:
     name: Package tests (${{ matrix.package }})
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         package: [WhoopProtocol, WhoopStore]
     steps:
       - uses: actions/checkout@v5
-      - name: swift test
-        working-directory: Packages/${{ matrix.package }}
-        run: swift test
+      - name: swift test (Linux, Docker)
+        run: tools/linux-swift/test.sh Packages/${{ matrix.package }}
 
   ios:
     name: iOS build, tests, unsigned .ipa
-    runs-on: macos-15
+    # Intel image: GitHub reports capacity constraints on the arm64 macOS pool (jobs were never acquired).
+    runs-on: macos-15-intel
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - name: Install XcodeGen

@@ -1,7 +1,6 @@
 # Set up and build noop-lite on a Mac
 
-This guide gets you from nothing to the app running on your iPhone. Steps 1 to 4 work today.
-Step 5 (the iPhone app) works once the `App/` target lands (see [APP_TRIM.md](APP_TRIM.md)).
+This guide gets you from nothing to the app running on your iPhone.
 
 ## 1. Install the tools
 
@@ -16,14 +15,8 @@ Check: `swift --version` and `xcodegen --version` both print a version.
 
 ## 2. Get the code
 
-From GitHub (once the repo exists):
 ```sh
-git clone git@github.com:<you>/noop-lite.git && cd noop-lite
-```
-Or from the git bundle snapshot (`noop-lite.bundle`):
-```sh
-git clone noop-lite.bundle noop-lite && cd noop-lite
-git remote set-url origin git@github.com:<you>/noop-lite.git   # when the GitHub repo exists
+git clone https://github.com/oskar5331/noop-lite.git && cd noop-lite
 ```
 
 ## 3. Run the package tests
@@ -45,7 +38,18 @@ swift run whoop-decode --family whoop5 --hex <frame-hex>
 swift run whoop-decode --help
 ```
 
-## 5. Build the iPhone app
+## 5. Run the app tests (Simulator)
+
+No strap needed: `AppTests/` replays recorded strap frames through a fake transport.
+```sh
+xcodegen generate
+xcodebuild -scheme NoopLite -destination 'platform=iOS Simulator,name=iPhone 16' test
+```
+(Use any simulator `xcrun simctl list devices available` shows; in Xcode, ⌘U.)
+
+## 6. Build the iPhone app
+
+No Mac at hand? CI builds an unsigned `.ipa` on every push; see [INSTALL_IPHONE.md](INSTALL_IPHONE.md).
 
 The iOS Simulator has no Bluetooth, so the app must run on a real iPhone to talk to the strap.
 
@@ -65,7 +69,8 @@ The iOS Simulator has no Bluetooth, so the app must run on a real iPhone to talk
    The first time, iOS blocks the app until you allow it: Settings → General →
    **VPN & Device Management** → your Apple ID → *Trust*.
 5. **Pair the strap:** take the strap out of the official WHOOP app's control first (close that app,
-   or forget the strap there), then pair from noop-lite's Settings screen. Allow Bluetooth when asked.
+   or forget the strap there), then in noop-lite open Settings, pick *WHOOP 5.0 / MG*, put the strap in pairing mode and tap
+   *Scan and pair*. Allow Bluetooth and accept the iOS pairing prompt.
 
 **Free Apple ID limits:** the app stops launching after 7 days. Plug the phone in and press ⌘R again
 to re-sign; your data stays on the phone. A free account can also have at most 3 sideloaded apps.
@@ -74,6 +79,6 @@ to re-sign; your data stays on the phone. A free account can also have at most 3
 - *"No such module 'GRDB'"* or package resolution errors: File → Packages → Reset Package Caches,
   or `rm -rf ~/Library/Developer/Xcode/DerivedData/NoopLite-*` and build again.
 - *Signing errors:* check `DEVELOPMENT_TEAM` in `Config/Local.xcconfig`, re-run `xcodegen generate`.
-- *"Untrusted Developer" on launch:* step 5.4 above.
+- *"Untrusted Developer" on launch:* step 6.4 above.
 - *Tests fail after pulling:* run them in the package folder again; package tests must pass before
   every commit (see [AGENTS.md](../AGENTS.md)).

@@ -8,3 +8,21 @@ To pull a later upstream fix, diff the upstream path from the commit below and a
 | Packages/WhoopProtocol | Packages/WhoopProtocol (minus experiment CLIs, config-write gate, probes, optical/FTMS/Oura extras) | 2a1de76 |
 | docs/protocol | docs/PROTOCOL*.md, docs/WHOOP5_DEEP_DATA.md | 2a1de76 |
 | Packages/WhoopStore | Packages/WhoopStore (minus Oura, lift log, lab markers, coach, journal, backup, Apple steps) | 2a1de76 |
+| App/Sources/BLE/BLEManager.swift | Strand/BLE/BLEManager.swift (minus probes, ECG, R22 deep data, reboot/rename, broadcast HR, raw/ground-truth capture, Test Centre lines, puffin recorders, reject archive, inactivity reminder; send allowlist narrowed to match; plus the StrapTransport seam and `attachStore` split of `bootstrapStore`) | 2a1de76 |
+| App/Sources/BLE/FrameRouter.swift, LiveState.swift | Strand/BLE/ (minus Test Centre, probe/Oura/sensor/battery-estimate fields, on-disk StrapLogArchive, LiveConsoleReadout) | 2a1de76 |
+| App/Sources/BLE/{BackfillPolicy, ClientHelloOutcome, Commands, DisUnbondedRead, FirmwareAttribution, GattCapability, HelloSuppression, LastSyncAttribution, LiveHeartRateReadability, PendingConnectReplay, PendingSyncDiagnostic, PuffinEventLog, StandardHeartRate, StuckStrapDetector, Whoop4BondAck, WhoopModel}.swift | Strand/BLE/ (same names; PuffinEventLog reads its toggle key directly) | 2a1de76 |
+| App/Sources/BLE/AlarmReadback.swift | Packages/StrandAnalytics/Sources/StrandAnalytics/AlarmReadback.swift | 2a1de76 |
+| App/Sources/Collect/Collector.swift, Backfiller.swift | Strand/Collect/ (minus raw outbox / raw-capture window, R-R census, LivePersistTrace, SpO2 RE dump, Test Centre connection lines) | 2a1de76 |
+| App/Sources/Collect/{ClockCorrelation, ClockPolicy, PrunePolicy, StorePaths}.swift | Strand/Collect/ | 2a1de76 |
+| App/Sources/Data/DeviceRegistry.swift | Strand/Data/DeviceRegistry.swift (minus IMU session file cleanup) | 2a1de76 |
+| App/Sources/App/AppModel.swift | Strand/App/AppModel.swift: only `logTimeFormatter`/`stamped`, `scan`, `applySmartAlarm`, `nextSmartAlarmDate`, the alarm re-apply wiring and daily re-arm; the rest is new | 2a1de76 |
+| AppTests/*Tests.swift (except FakeStrapTests, NightMetricsTests, SmokeTests) | StrandTests/ (import renamed; test fakes lost the removed `enqueueRawBatch` requirement) | 2a1de76 |
+| AppTests/Resources/whoop5_rr_paired_capture.json | StrandTests/Resources/ | 2a1de76 |
+
+New in noop-lite (no upstream counterpart): `App/Sources/BLE/StrapTransport.swift`,
+`App/Sources/Data/{NightMetrics, Repository}.swift` (Repository replaces upstream's 3.5k-line one),
+`App/Sources/UI/*`, `App/Sources/App/NoopLiteApp.swift`, `AppTests/Support/FakeStrap.swift`,
+`AppTests/{FakeStrapTests, NightMetricsTests}.swift`, `AppTests/Resources/whoop5_offload.json` (real
+WHOOP 5.0 frames from `Packages/WhoopProtocol/Tests/.../Whoop5HistoricalTests.swift`; the second
+HISTORY_END and the HISTORY_COMPLETE are those frames with the trim / meta-type byte changed and CRCs
+recomputed), `tools/linux-typecheck/`.
