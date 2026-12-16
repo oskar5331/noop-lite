@@ -14,6 +14,8 @@ final class FakeStrapTests: XCTestCase {
         let live = LiveState()
         let ble = BLEManager(state: live, deviceId: "test-whoop")
         await ble.attachStore(store)
+        // attachStore adopts the registry's active device id (the seeded "my-whoop"), exactly as the
+        // app does, so reads below use `ble.deviceId` rather than the init argument.
         return (ble, live, store)
     }
 
@@ -41,7 +43,7 @@ final class FakeStrapTests: XCTestCase {
         XCTAssertNotNil(live.heartRate, "a standard HR notification must reach the live state")
         await ble.flushStandardHRForLifecycle(reason: .explicit)
         let now = Int(Date().timeIntervalSince1970)
-        let rows = try await store.hrSamples(deviceId: "test-whoop", from: now - 60, to: now + 60, limit: 100)
+        let rows = try await store.hrSamples(deviceId: ble.deviceId, from: now - 60, to: now + 60, limit: 100)
         XCTAssertFalse(rows.isEmpty, "live standard-HR samples must be persisted")
     }
 
@@ -59,7 +61,7 @@ final class FakeStrapTests: XCTestCase {
         XCTAssertEqual(strap.commandNames.filter { $0.hasPrefix("HISTORICAL_DATA_RESULT") }.count, 2)
         let cursor = try await store.cursor("strap_trim")
         XCTAssertEqual(cursor, 112_193 + 16, "the cursor must sit at the last acked trim")
-        let hr = try await store.hrSamples(deviceId: "test-whoop", from: 0, to: Int.max / 2, limit: 1000)
+        let hr = try await store.hrSamples(deviceId: ble.deviceId, from: 0, to: Int.max / 2, limit: 1000)
         XCTAssertGreaterThanOrEqual(hr.count, 3, "the worn records' heart rates must be stored")
         XCTAssertNotNil(live.lastSyncedAt, "a completed offload stamps the last sync")
     }
@@ -90,7 +92,7 @@ final class FakeStrapTests: XCTestCase {
         XCTAssertEqual(strap.ackedChunks, 2)
         let cursor = try await store.cursor("strap_trim")
         XCTAssertEqual(cursor, 112_193 + 16)
-        let hr = try await store.hrSamples(deviceId: "test-whoop", from: 0, to: Int.max / 2, limit: 1000)
+        let hr = try await store.hrSamples(deviceId: ble.deviceId, from: 0, to: Int.max / 2, limit: 1000)
         XCTAssertEqual(Set(hr.map(\.ts)).count, hr.count, "re-sent records must not duplicate rows")
         XCTAssertGreaterThanOrEqual(hr.count, 3)
     }
