@@ -55,6 +55,9 @@ and the more it must be covered by a `swift test` that needs no app, strap or Co
   `StreamStore.insert(_:deviceId:)` writes decoded streams; `Cursors` track sync position;
   `Reads` serves queries (HR buckets, RR intervals). Some tables from upstream features remain in the
   migrations so existing schema history stays valid.
+- `Packages/DebugLog` — pure, Linux-testable pieces of the on-device debug log (line format and
+  channels, firmware console reassembly, retention/export caps). The file writer is
+  `App/Sources/Debug/DebugLogger.swift`; it writes only `strap-log/`, never the health store.
 - `App/Sources` — the iPhone app (XcodeGen target `NoopLite`, iOS 17). Copied from upstream and
   trimmed (see [UPSTREAM.md](UPSTREAM.md)), plus a new UI:
   - `BLE/` — `BLEManager` (CoreBluetooth central: scan, connect, bond, reconnect, keep-alive, send
