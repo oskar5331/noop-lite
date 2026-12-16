@@ -17,7 +17,8 @@ Live Activities, i18n, design systems, parity harnesses. When in doubt, leave it
 One exception for experiments: the **Strap test** screen (Settings → Experiments, off by default;
 `App/Sources/App/StrapProbe.swift`, `UI/StrapTestView.swift`). It exists to confirm on a real strap
 what the docs can't (alarm wake, double-tap, buzz counts). It may only send commands the 5/MG send
-allowlist already admits, must log every action as a `Probe:` line, and never writes device config.
+allowlist already admits (plus REBOOT_STRAP 29, upstream's 5.0-confirmed Restart, added
+for clearing a stuck buzz), must log every action as a `Probe:` line, and never writes device config.
 Add a probe action only when the owner asks for that specific check. No WHOOP firmware, decompiled code, logos or assets; protocol facts live in the decoders and
 `whoop_protocol.json`, never as hard-coded hex in app code.
 

@@ -5,6 +5,7 @@ struct StrapTestView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var live: LiveState
     @State private var logURL: URL?
+    @State private var confirmReboot = false
 
     private var ready: Bool { live.connected && live.encryptedBond }
 
@@ -42,6 +43,18 @@ struct StrapTestView: View {
                 Text("The test alarm replaces your daily alarm on the strap. Tap Restore when done. Lock the phone and wait: the strap should buzz on its own.")
             }
             .disabled(!ready)
+
+            Section {
+                Button("Reboot strap", role: .destructive) { confirmReboot = true }
+                    .disabled(!live.connected)
+                    .confirmationDialog("Reboot the strap?", isPresented: $confirmReboot, titleVisibility: .visible) {
+                        Button("Reboot", role: .destructive) { model.probeReboot() }
+                    } message: {
+                        Text("The strap restarts and reconnects by itself. Stored data on the strap is kept.")
+                    }
+            } footer: {
+                Text("Stops a buzz that won't end.")
+            }
 
             Section {
                 ForEach(Array(live.log.suffix(40).reversed().enumerated()), id: \.offset) { _, line in

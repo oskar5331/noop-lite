@@ -2192,7 +2192,10 @@ public final class BLEManager: NSObject, ObservableObject {
                 // ack, not on this, so an aborted drain re-offloads intact.
                 || (command == .abortHistoricalTransmits && backfilling)
                 || command == .sendHistoricalData || command == .historicalDataResult
-                || command == .setClock || command == .getClock else {
+                || command == .setClock || command == .getClock
+                // REBOOT_STRAP (29), empty body: upstream's production Restart, confirmed on WHOOP 5.0
+                // (upstream #227). Only sent from the confirmation-gated Strap test button.
+                || command == .rebootStrap else {
                 log("send(\(command.label)) skipped — no WHOOP 5/MG framing for this command yet")
                 return
             }
@@ -3964,6 +3967,14 @@ public final class BLEManager: NSObject, ObservableObject {
         let n = UInt8(min(max(loops, 1), StrapProbe.maxBuzzLoops))
         send(.runHapticsPattern, payload: [2, n, 0, 0, 0], writeType: .withResponse)
         log("Probe: buzz x\(n) sent (acked write)")
+    }
+
+    /// noop-lite Strap test: the production Restart (REBOOT_STRAP 29, empty body, acked), as upstream's
+    /// `rebootStrap()`. The strap drops the link and reboots; auto-reconnect picks it back up. Upstream's
+    /// reboot watchdog/trail is not carried over: the strap log shows the send and the disconnect.
+    func rebootStrap() {
+        send(.rebootStrap, payload: [], writeType: .withResponse)
+        log("Probe: reboot sent (REBOOT_STRAP 29) - expect the link to drop within a few seconds")
     }
 
     /// Haptic Clock (#460): buzz the current wall-clock time out on the strap so the user can read it

@@ -39,6 +39,12 @@ extension AppModel {
         ble.getStrapAlarm()
     }
 
+    /// Restart the strap. Clears a wedged haptic (2026-12-16: a x8 buzz kept running for minutes).
+    func probeReboot() {
+        live.append(log: Self.stamped("Probe: reboot requested"))
+        ble.rebootStrap()
+    }
+
     func probeReadAlarm() {
         live.append(log: Self.stamped("Probe: alarm readback requested"))
         ble.getStrapAlarm()
