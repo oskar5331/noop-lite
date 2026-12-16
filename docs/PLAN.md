@@ -43,7 +43,7 @@ C. New repo from scratch using only the protocol docs. Cleanest license (can cho
 ## Build plan (after the repo and platform are chosen)
 0. Decide: repo option, phone platform (iPhone or Android), strap model (WHOOP 4.0 or 5.0/MG).
 1. Remote node: private GitHub repo + a Claude Code cloud environment attached to it, with
-   CLAUDE.md stating scope rules (no server, no telemetry, MVP list above).
+   AGENTS.md stating scope rules (no server, no telemetry, MVP list above).
 2. Parallel agents, one PR each:
    a. Protocol: import WhoopProtocol, drop probes/experiments, keep tests green on CI.
    b. Storage: minimal schema (hr, rr, battery, wear, sleep raw, sync cursor) + export.
