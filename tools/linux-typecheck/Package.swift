@@ -10,6 +10,7 @@ let package = Package(
     dependencies: [
         .package(path: "../../Packages/WhoopProtocol"),
         .package(path: "../../Packages/WhoopStore"),
+        .package(path: "../../Packages/DebugLog"),
     ],
     targets: [
         .target(name: "CoreBluetooth"),
@@ -18,11 +19,13 @@ let package = Package(
             "CoreBluetooth", "CombineStub",
             .product(name: "WhoopProtocol", package: "WhoopProtocol"),
             .product(name: "WhoopStore", package: "WhoopStore"),
+            .product(name: "DebugLog", package: "DebugLog"),
         ]),
         .testTarget(name: "AppCoreTests", dependencies: [
             "AppCore", "CoreBluetooth", "CombineStub",
             .product(name: "WhoopProtocol", package: "WhoopProtocol"),
             .product(name: "WhoopStore", package: "WhoopStore"),
+            .product(name: "DebugLog", package: "DebugLog"),
         ], resources: [.copy("Resources")]),
     ]
 )

@@ -11,6 +11,8 @@ packages:
     path: Packages/WhoopProtocol
   WhoopStore:
     path: Packages/WhoopStore
+  DebugLog:
+    path: Packages/DebugLog
 targets:
   NoopLite:
     type: application
@@ -22,12 +24,14 @@ targets:
     dependencies:
       - package: WhoopProtocol
       - package: WhoopStore
+      - package: DebugLog
     info:
       path: App/Resources/Info.plist
       properties:
         CFBundleDisplayName: noop-lite
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
+        NoopGitCommit: $(NOOP_GIT_COMMIT)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIBackgroundModes: [bluetooth-central]
@@ -46,6 +50,7 @@ targets:
       - target: NoopLite
       - package: WhoopProtocol
       - package: WhoopStore
+      - package: DebugLog
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

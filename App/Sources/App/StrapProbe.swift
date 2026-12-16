@@ -37,6 +37,7 @@ extension AppModel {
         live.append(log: Self.stamped("Probe: test alarm requested for \(Self.logTimeFormatter.string(from: when))"))
         ble.armStrapAlarm(at: when)
         ble.getStrapAlarm()
+        confirmToStrap("test alarm armed")
     }
 
     /// Restart the strap. Clears a wedged haptic (2026-12-16: a x8 buzz kept running for minutes).
@@ -53,11 +54,13 @@ extension AppModel {
     func probeDisarm() {
         live.append(log: Self.stamped("Probe: alarm disarm requested"))
         ble.disableStrapAlarm()
+        confirmToStrap("alarm disarmed")
     }
 
     /// Put the strap back on the user's daily alarm setting (arm it, or disarm if it is off).
     func probeRestoreDailyAlarm() {
         live.append(log: Self.stamped("Probe: restoring the daily alarm setting"))
         applySmartAlarm()
+        confirmToStrap("daily alarm restored")
     }
 }

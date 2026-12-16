@@ -1,4 +1,5 @@
 import Foundation
+import DebugLog
 import Combine
 import WhoopProtocol
 import WhoopStore
@@ -108,6 +109,22 @@ final class AppModel: ObservableObject {
             self.live.append(log: Self.stamped("Probe: DOUBLE_TAP received (#\(self.doubleTapCount) this run)"))
         }
         scheduleDailySmartAlarmRearm()
+        startDebugLog()
+    }
+
+    /// Debug log (Strap test → Debug): persistent per-launch files plus state lines on link changes.
+    private func startDebugLog() {
+        guard let logger = DebugLogger.makeDefault() else { return }
+        live.debugLogger = logger
+        live.$connected.dropFirst().removeDuplicates().sink { [weak self] up in
+            guard let self else { return }
+            logger.record(.state, up ? "link up" : "link down")
+            if !up { logger.flush() }
+        }.store(in: &cancellables)
+        live.$connectSettled.dropFirst().sink { [weak self] _ in
+            guard let self else { return }
+            logger.record(.state, self.strapInfoLine(logger))
+        }.store(in: &cancellables)
     }
 
     // MARK: - Strap
@@ -184,6 +201,8 @@ final class AppModel: ObservableObject {
 
     /// The shareable strap log (PII-scrubbed as it is appended), written to a temp file for ShareLink.
     func exportLogFile() throws -> URL {
+        // Prefer the on-disk log: it keeps earlier launches too, not just this run.
+        if let logger = live.debugLogger { return try logger.exportFile(summary: debugSnapshotLines()) }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("noop-lite-strap-log.txt")
         try Data(live.exportableLogText().utf8).write(to: url, options: .atomic)
         return url

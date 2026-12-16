@@ -1,4 +1,5 @@
 import SwiftUI
+import DebugLog
 
 @main
 struct NoopLiteApp: App {
@@ -15,6 +16,7 @@ struct NoopLiteApp: App {
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             case .active:
+                model.debugLogger?.record(.state, "app active")
                 // Upstream: re-arm the single-instant firmware alarm and pull a fresh sync on open
                 // (BackfillPolicy floors the foreground trigger, so rapid re-opens are a no-op).
                 if model.alarmEnabled { model.applySmartAlarm() }
@@ -22,6 +24,8 @@ struct NoopLiteApp: App {
             case .background:
                 // Give buffered standard-HR rows a persistence attempt before suspension.
                 Task { await model.ble.flushStandardHRForLifecycle(reason: .background) }
+                model.debugLogger?.record(.state, "app background")
+                model.debugLogger?.flush()
             default:
                 break
             }

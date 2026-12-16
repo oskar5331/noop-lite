@@ -4,8 +4,8 @@ import SwiftUI
 struct StrapTestView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var live: LiveState
-    @State private var logURL: URL?
     @State private var confirmReboot = false
+    @State private var confirmTestAlarm = false
 
     private var ready: Bool { live.connected && live.encryptedBond }
 
@@ -18,6 +18,8 @@ struct StrapTestView: View {
             } footer: {
                 Text("Double-tap the strap and watch the counter. If it stays at 0, the 5.0 doesn't report taps.")
             }
+
+            DebugToolsSections()
 
             Section {
                 HStack {
@@ -33,7 +35,13 @@ struct StrapTestView: View {
             }
 
             Section {
-                Button("Alarm in \(StrapProbe.testAlarmLeadMinutes) minutes") { model.probeAlarmSoon() }
+                Button("Alarm in \(StrapProbe.testAlarmLeadMinutes) minutes") { confirmTestAlarm = true }
+                    .confirmationDialog("Replace the alarm on the strap?", isPresented: $confirmTestAlarm,
+                                        titleVisibility: .visible) {
+                        Button("Set test alarm") { model.probeAlarmSoon() }
+                    } message: {
+                        Text("The test alarm replaces your daily alarm until you tap Restore.")
+                    }
                 Button("Read back stored alarm") { model.probeReadAlarm() }
                 Button("Disarm alarm") { model.probeDisarm() }
                 Button("Restore my daily alarm") { model.probeRestoreDailyAlarm() }
@@ -62,13 +70,6 @@ struct StrapTestView: View {
                 }
             } header: {
                 Text("Strap log (newest first)")
-            }
-
-            Section {
-                Button("Prepare strap log") { logURL = try? model.exportLogFile() }
-                if let logURL {
-                    ShareLink(item: logURL) { Label("Share strap log", systemImage: "doc.text") }
-                }
             }
         }
         .navigationTitle("Strap test")

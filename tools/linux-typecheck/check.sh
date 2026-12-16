@@ -5,7 +5,7 @@ set -e
 here="$(cd "$(dirname "$0")" && pwd)"; repo="$(cd "$here/../.." && pwd)"
 src="$here/Sources/AppCore"; rm -rf "$src"; mkdir -p "$src"
 # Mirror non-UI app sources (copies, not symlinks, so Docker sees them under /w).
-for d in BLE Collect Data App; do
+for d in BLE Collect Data App Debug; do
   [ -d "$repo/App/Sources/$d" ] || continue
   for f in "$repo/App/Sources/$d"/*.swift; do
     grep -qE '^import SwiftUI' "$f" && continue

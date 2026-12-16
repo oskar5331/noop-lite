@@ -607,9 +607,14 @@ public final class LiveState: ObservableObject {
     /// Still hard-bounded (never exceeds `maxLogLines + trimSlack`).
     private static let trimSlack = 256
 
+    /// The on-disk debug log (Strap test → Debug). Nil in tests and if its folder can't be made; then the
+    /// in-memory buffer above is the only copy, as before.
+    var debugLogger: DebugLogger?
+
     public func append(log line: String) {
         let safe = Self.redactPii(line)
         logBuffer.append(safe)
+        debugLogger?.record(safe)
         // Batched trim: overrun by `trimSlack`, then trim back to the cap in one shot (amortized O(1)/line).
         if logBuffer.count > Self.maxLogLines + Self.trimSlack {
             logBuffer.removeFirst(logBuffer.count - Self.maxLogLines)
