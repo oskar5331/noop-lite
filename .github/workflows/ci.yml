@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packages:
+    name: Package tests (${{ matrix.package }})
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [WhoopProtocol, WhoopStore]
+    steps:
+      - uses: actions/checkout@v5
+      - name: swift test
+        working-directory: Packages/${{ matrix.package }}
+        run: swift test
+
+  ios:
+    name: iOS build, tests, unsigned .ipa
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Unit tests (iOS Simulator)
+        run: |
+          set -o pipefail
+          SIM=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [0-9]+[^(]*' | sed 's/ *$//')
+          echo "Simulator: $SIM"
+          xcodebuild -scheme NoopLite -configuration Debug \
+            -destination "platform=iOS Simulator,name=$SIM" \
+            CODE_SIGNING_ALLOWED=NO test | tail -200
+      - name: Build for device (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -scheme NoopLite -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -100
+      - name: Package unsigned .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/NoopLite.app Payload/
+          zip -qr NoopLite-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NoopLite-unsigned-ipa
+          path: NoopLite-unsigned.ipa
+          retention-days: 14

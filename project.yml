@@ -1,0 +1,58 @@
+name: NoopLite
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "17.0"
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+packages:
+  WhoopProtocol:
+    path: Packages/WhoopProtocol
+  WhoopStore:
+    path: Packages/WhoopStore
+targets:
+  NoopLite:
+    type: application
+    platform: iOS
+    sources:
+      - path: App/Sources
+      - path: App/Resources
+        excludes: ["Info.plist"]
+    dependencies:
+      - package: WhoopProtocol
+      - package: WhoopStore
+    info:
+      path: App/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: noop-lite
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIBackgroundModes: [bluetooth-central]
+        NSBluetoothAlwaysUsageDescription: "noop-lite connects to your strap over Bluetooth to sync your data."
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).nooplite
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+  NoopLiteTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [AppTests]
+    dependencies:
+      - target: NoopLite
+      - package: WhoopProtocol
+      - package: WhoopStore
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  NoopLite:
+    build:
+      targets:
+        NoopLite: all
+    test:
+      targets: [NoopLiteTests]
