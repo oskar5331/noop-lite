@@ -13,7 +13,7 @@
 
 ## Layout
 - `Packages/WhoopProtocol` — pure frame parse/CRC/decode. No CoreBluetooth/UIKit imports. Builds on Linux.
-- `Packages/WhoopStore` — GRDB/SQLite storage (planned).
+- `Packages/WhoopStore` — GRDB/SQLite storage: migrations, streams, cursors, reads.
 - `App/` — iOS app: BLE, sync, UI (planned). `project.yml` is the XcodeGen source; never commit the .xcodeproj.
 
 ## Working rules
@@ -23,3 +23,7 @@
 - Package tests: `cd Packages/<Name> && swift test`. They must pass before committing.
 - Subagents: Opus at most, never Fable. Keep agent count and token use low.
 - License: PolyForm Noncommercial 1.0.0 applies to everything here. Keep LICENSE and NOTICE.
+
+## Running package tests on Linux
+`PROXY_CA=~/.ccr/ca-bundle.crt tools/linux-swift/test.sh Packages/WhoopStore` (start `dockerd` first in a
+cloud container). The image stubs sqlite3_snapshot_* because Ubuntu's sqlite lacks it; on macOS use plain `swift test`.
