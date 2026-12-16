@@ -5,7 +5,7 @@ import XCTest
 /// strap from being re-offloaded every event floor (#77/#120/#216). Pure value logic, no CoreBluetooth seam.
 final class BackfillPolicyTests: XCTestCase {
     private let fe = BackfillPolicy.eventFloorSeconds      // 90
-    private let fp = BackfillPolicy.periodicFloorSeconds   // 900
+    private let fp = BackfillPolicy.periodicFloorSeconds   // 300
 
     func testFirstSyncAlwaysRuns() {
         XCTAssertTrue(BackfillPolicy.shouldRun(trigger: .periodic, now: 1000, lastBackfillAt: nil))

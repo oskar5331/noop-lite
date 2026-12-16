@@ -16,6 +16,7 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 strapSection
+                syncSection
                 alarmSection
                 exportSection
                 logSection
@@ -53,6 +54,26 @@ struct SettingsView: View {
         } footer: {
             Text("To pair: close the official WHOOP app (or turn its Bluetooth off), put the strap in pairing mode, then tap Scan and pair. iOS asks to pair once.")
         }
+    }
+
+    private var syncSection: some View {
+        Section {
+            Toggle("Continuous sync", isOn: $model.continuousSync)
+            Toggle("Motion stream while open", isOn: $model.liveMotion)
+            Toggle("Broadcast heart rate", isOn: $model.broadcastHr)
+            if let status = live.broadcastHrStatus {
+                LabeledContent("Broadcast", value: status)
+            }
+            if let c = repo.todayCoverage {
+                LabeledContent("Heart rate today", value: "\(c.percent)% of minutes")
+                LabeledContent("Longest gap", value: c.longestGapMinutes == 0 ? "None" : "\(c.longestGapMinutes) min")
+            }
+        } header: {
+            Text("Sync")
+        } footer: {
+            Text("Continuous sync keeps live heart rate and beat-to-beat data on in the background and pulls history every 5 minutes. The motion stream sends 100 readings a second while the app is open. Broadcast lets other apps and gym equipment read the strap's heart rate. All three use more strap battery.")
+        }
+        .task { await repo.refreshCoverage() }
     }
 
     private var alarmTime: Binding<Date> {

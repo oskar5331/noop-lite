@@ -617,8 +617,9 @@ public final class BLEManager: NSObject, ObservableObject {
     /// User-elected hourly background-sync cadence (Settings → Power saving → "Low refresh"). Default off.
     private var lowRefreshMode = false
     // The timer fires this often, but BackfillPolicy.periodicFloorSeconds is the real floor (a recent
-    // event-triggered sync defers the next periodic tick). 900s = 15 min, matching WHOOP.
-    static let backfillIntervalSeconds = 900
+    // event-triggered sync defers the next periodic tick). noop-lite continuous sync: 300 s = 5 min
+    // (upstream/WHOOP use 900 s). Fresher steps and history at the cost of more strap radio time.
+    static let backfillIntervalSeconds = 300
     /// Scheduling flexibility for the long-running periodic offload timer. The offload remains no
     /// earlier than its battery-adaptive deadline; this only lets Darwin coalesce the wake with nearby
     /// system work instead of waking the CPU at an unnecessarily exact instant.
@@ -1110,6 +1111,21 @@ public final class BLEManager: NSObject, ObservableObject {
     /// WHOOP 5/MG only: realtime HR has been armed (puffin TOGGLE_REALTIME_HR sent) once for this
     /// connection, so the post-bond callback re-firing on later `.withResponse` writes doesn't re-send it.
     private var whoop5RealtimeArmed = false
+    /// noop-lite Live mode: the app is in the foreground and wants the strap's 100 Hz motion (raw IMU)
+    /// stream. Intent, so it survives a reconnect; the post-bond branch re-arms it once per link.
+    private var liveMotionWanted = false
+    /// The start commands went out on THIS link (the post-bond branch re-enters on every ack).
+    private var liveMotionArmedThisLink = false
+    private var liveMotionStoppedAt = Date.distantPast
+    /// Rate limit for the motion fail-safe stop (a producer left running without our intent).
+    private var unexpectedImuStopAt = Date.distantPast
+    /// Broadcast HR: a Settings change made while no bonded link was up, written after the next bond.
+    private var broadcastHrPending: Bool?
+    /// Non-nil only while a Broadcast-HR write is being verified (upstream #1061). The send allowlist
+    /// consults it so the 121 read-back can go out; the 5/MG frame loop routes the replies here.
+    private var broadcastHrGateReport: BroadcastHrGateReport?
+    private var broadcastHrGateStep = 0
+    private static let broadcastHrReadBackTimeout: TimeInterval = 8
     /// Once-per-connection guard for the 5/MG offload kick (connectHandshakeDone + requestSync +
     /// startBackfillTimer). Stops the HISTORY_END acks re-entering didWriteValueFor from re-triggering
     /// the offload mid-stream (the 5/MG twin of the WHOOP4 connectHandshakeDone ack-storm guard).
@@ -2195,7 +2211,19 @@ public final class BLEManager: NSObject, ObservableObject {
                 || command == .setClock || command == .getClock
                 // REBOOT_STRAP (29), empty body: upstream's production Restart, confirmed on WHOOP 5.0
                 // (upstream #227). Only sent from the confirmation-gated Strap test button.
-                || command == .rebootStrap else {
+                || command == .rebootStrap
+                // noop-lite Live mode motion: START_RAW_DATA(81) + TOGGLE_IMU_MODE(106) [1,1] only while
+                // the foreground wants it; the stop pair (82, and 106 [1,0]) is always safe to send.
+                || ((command == .startRawData || command == .toggleIMUMode) && liveMotionWanted)
+                || command == .stopRawData
+                || (command == .toggleIMUMode && payload == [0x01, 0x00])
+                // Broadcast HR (upstream #181/#1061): key-aware SET_DEVICE_CONFIG(119) only for
+                // `whoop_live_hr_in_adv_ind_pkt`, only while a verified write is in flight (OFF always
+                // admitted), plus its mandatory GET_DEVICE_CONFIG_VALUE(121) read-back.
+                || DeviceConfigWriteGate.admitsSend(opcode: command.rawValue, payload: payload,
+                                                    ecgGateOptIn: false, isMG: false,
+                                                    broadcastHrOptIn: broadcastHrGateReport != nil)
+                || (DeviceConfigWriteGate.isReadBackOpcode(command.rawValue) && broadcastHrGateReport != nil) else {
                 log("send(\(command.label)) skipped — no WHOOP 5/MG framing for this command yet")
                 return
             }
@@ -3134,7 +3162,8 @@ public final class BLEManager: NSObject, ObservableObject {
         let d = UserDefaults.standard
         return ContinuousHrvSchedule.streamWanted(
             continuousHrv: true,
-            overnightOnly: UserDefaults.standard.object(forKey: "noopContinuousHrvOvernightOnly") as? Bool ?? true,
+            // noop-lite: continuous sync is the baseline, so the default is ALL DAY (upstream defaults true).
+            overnightOnly: UserDefaults.standard.object(forKey: "noopContinuousHrvOvernightOnly") as? Bool ?? false,
             minuteOfDay: minuteOfDay,
             startMin: d.object(forKey: ContinuousHrvSchedule.quietStartKey) as? Int ?? ContinuousHrvSchedule.defaultStartMinutes,
             endMin: d.object(forKey: ContinuousHrvSchedule.quietEndKey) as? Int ?? ContinuousHrvSchedule.defaultEndMinutes)
@@ -3156,6 +3185,141 @@ public final class BLEManager: NSObject, ObservableObject {
         guard selectedModel.deviceFamily == .whoop4 || state.bonded else { return }   // can't reach the strap yet
         realtimeArmed = want
         send(.toggleRealtimeHR, payload: [want ? 0x01 : 0x00])
+    }
+
+    // MARK: - noop-lite Live mode motion (100 Hz raw IMU, WHOOP 5.0)
+
+    /// The app came to the foreground with motion enabled. Sent now on a bonded link, otherwise the
+    /// post-bond branch sends it. Copied from upstream `startGroundTruthRawCapture` (2a1de76).
+    public func startLiveMotion() {
+        guard selectedModel.deviceFamily == .whoop5 else { return }
+        liveMotionWanted = true
+        guard state.connected, didBond, !liveMotionArmedThisLink else { return }
+        liveMotionArmedThisLink = true
+        sendLiveMotionStart()
+    }
+
+    private func sendLiveMotionStart() {
+        // Hardware-verified upstream on WHOOP 5/MG: opcode 106 alone acknowledges without starting the
+        // producer; START_RAW_DATA must precede the two-byte realtime IMU selector.
+        send(.startRawData, payload: [0x01], writeType: .withResponse)
+        send(.toggleIMUMode, payload: [0x01, 0x01], writeType: .withResponse)
+        log("Live motion: raw IMU stream requested (81 + 106 [1,1])")
+    }
+
+    /// The app left the foreground (or motion was switched off): stop the producer.
+    public func stopLiveMotion() {
+        let wasArmed = liveMotionArmedThisLink
+        liveMotionWanted = false
+        liveMotionArmedThisLink = false
+        liveMotionStoppedAt = Date()
+        state.clearMotion()
+        guard wasArmed, state.connected, didBond else { return }
+        send(.stopRawData, payload: [0x01], writeType: .withResponse)
+        send(.toggleIMUMode, payload: [0x01, 0x00], writeType: .withResponse)
+        log("Live motion: raw IMU stream stopped (82 + 106 [1,0])")
+    }
+
+    /// A live (non-offload) 5/MG frame: feed realtime IMU buffers to the Live screen while motion is
+    /// wanted; otherwise stop a producer left running (upstream `stopUnexpectedRealtimeImu`, minus the
+    /// MG ECG exemption, which a 5.0 has no use for).
+    private func handleLiveImuFrame(_ frame: [UInt8], now: Date = Date()) {
+        guard selectedModel.deviceFamily == .whoop5, frame.count > 8,
+              frame[8] == 43 || frame[8] == 51 else { return }
+        if liveMotionWanted {
+            if let imu = Whoop5RawImu.decode(frame) { state.noteMotion(imu, now: now) }
+            return
+        }
+        guard didBond, now.timeIntervalSince(liveMotionStoppedAt) >= 3,
+              now.timeIntervalSince(unexpectedImuStopAt) >= 30 else { return }
+        unexpectedImuStopAt = now
+        send(.stopRawData, payload: [0x01], writeType: .withResponse)
+        send(.toggleIMUMode, payload: [0x01, 0x00], writeType: .withResponse)
+        log("Live motion fail-safe: realtime packet type \(frame[8]) while motion was off; stop requested")
+    }
+
+    // MARK: - Broadcast HR (standard 0x180D), copied from upstream `setBroadcastHr` (2a1de76)
+
+    /// Write the strap's persistent `whoop_live_hr_in_adv_ind_pkt` flag, then READ IT BACK: the ack is
+    /// not the proof (upstream #1061 saw a written flag that never advertised). Without a bonded link
+    /// the request is remembered and written after the next bond.
+    public func setBroadcastHr(_ on: Bool) {
+        guard selectedModel.deviceFamily == .whoop5 else {
+            log("Broadcast HR: WHOOP 5.0 only — ignored."); return
+        }
+        guard state.connected, didBond else {
+            broadcastHrPending = on
+            log("Broadcast HR: will write \(on ? "on" : "off") after the next bond."); return
+        }
+        guard broadcastHrGateReport == nil else {
+            broadcastHrPending = on
+            log("Broadcast HR: a write is already being verified — queued \(on ? "on" : "off")."); return
+        }
+        let payload = [0x01] + Whoop5Config.deviceConfigBody(name: DeviceConfigWriteGate.broadcastHrKey,
+                                                             value: DeviceConfigWriteGate.value(on: on))
+        guard DeviceConfigWriteGate.admitsSend(opcode: DeviceConfigWriteGate.setDeviceConfigValueCmd,
+                                               payload: payload, ecgGateOptIn: false, isMG: false,
+                                               broadcastHrOptIn: true) else {
+            log("Broadcast HR: write REFUSED by the 5/MG send gate — strap unchanged."); return
+        }
+        broadcastHrGateReport = BroadcastHrGateReport(on: on)
+        state.broadcastHrStatus = "Writing \(on ? "on" : "off")…"
+        log("Broadcast HR: writing \(DeviceConfigWriteGate.broadcastHrKey)='\(DeviceConfigWriteGate.valueString(on: on))' via SET_DEVICE_CONFIG_VALUE(119); a GET_DEVICE_CONFIG_VALUE(121) read-back follows.")
+        send(.setDeviceConfig, payload: payload, writeType: .withResponse)
+
+        broadcastHrGateStep &+= 1
+        let armed = broadcastHrGateStep
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(200)) { [weak self] in
+            guard let self, self.broadcastHrGateReport != nil, self.broadcastHrGateStep == armed else { return }
+            self.send(.getDeviceConfigValue,
+                      payload: DeviceConfigReadProbe.requestBody(key: DeviceConfigWriteGate.broadcastHrKey))
+            DispatchQueue.main.asyncAfter(deadline: .now() + BLEManager.broadcastHrReadBackTimeout) { [weak self] in
+                guard let self, self.broadcastHrGateReport != nil, self.broadcastHrGateStep == armed else { return }
+                self.broadcastHrGateReport?.noteReadBackTimeout(seconds: Int(BLEManager.broadcastHrReadBackTimeout))
+                self.finishBroadcastHrWrite()
+            }
+        }
+    }
+
+    private func finishBroadcastHrWrite() {
+        guard let report = broadcastHrGateReport else { return }
+        broadcastHrGateReport = nil
+        state.broadcastHrStatus = BLEManager.broadcastHrStatusText(report)
+        log("Broadcast HR (#1061):\n\(report.render())")
+        if let pending = broadcastHrPending {
+            broadcastHrPending = nil
+            setBroadcastHr(pending)
+        }
+    }
+
+    /// One line for Settings from the verified write.
+    static func broadcastHrStatusText(_ r: BroadcastHrGateReport) -> String {
+        let want = r.requested == "1" ? "on" : "off"
+        switch r.verdict {
+        case .confirmed: return "Strap confirmed \(want)"
+        case .unchanged: return "Strap kept its old value"
+        case .refused: return "Strap refused the change"
+        case .silent: return "No answer from the strap"
+        case .notClaimed, .undecodable: return "Sent \(want), not confirmed"
+        case .pending: return "Writing \(want)…"
+        }
+    }
+
+    private func handleBroadcastHrGateWriteAck(_ frame: [UInt8], cmdOff: Int) {
+        guard broadcastHrGateReport != nil else { return }
+        let resultIndex = cmdOff + 2
+        let code: Int? = frame.count > resultIndex ? Int(frame[resultIndex]) : nil
+        broadcastHrGateReport?.noteWriteAck(resultCode: code)
+    }
+
+    private func handleBroadcastHrGateReadBack(_ frame: [UInt8]) {
+        guard broadcastHrGateReport != nil else { return }
+        switch DeviceConfigReadProbe.parse(frame: frame, family: .whoop5,
+                                           expecting: DeviceConfigWriteGate.getDeviceConfigValueCmd) {
+        case .success(let r): broadcastHrGateReport?.noteReadBack(r)
+        case .failure(let f): broadcastHrGateReport?.noteReadBackFailure(f)
+        }
+        finishBroadcastHrWrite()
     }
 
     private func startKeepAlive() {
@@ -4529,6 +4693,13 @@ extension BLEManager: @preconcurrency CBCentralManagerDelegate {
         didBond = false
         clientHelloWriteAt = nil   // #1635: no hello survives the link that carried it
         whoop5RealtimeArmed = false
+        liveMotionArmedThisLink = false   // intent (`liveMotionWanted`) survives; re-armed after the next bond
+        if let report = broadcastHrGateReport {
+            // A write interrupted mid-verification: keep the intent so the next bond writes it again.
+            broadcastHrPending = report.requested == "1"
+            broadcastHrGateReport = nil
+            log("Broadcast HR: link dropped during verification; will write again after the next bond")
+        }
         // The strap forgets the realtime-HR toggle across a disconnect; the post-bond branch re-arms it
         // from `wantsRealtime`. Clear only the "what we last sent" flag — `screenWantsRealtime` /
         // `keepRealtimeForData` (and thus `wantsRealtime`) are intent and must survive a reconnect so the
@@ -5100,6 +5271,16 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
                 log("WHOOP 5/MG: arming realtime HR (puffin TOGGLE_REALTIME_HR)")
                 send(.toggleRealtimeHR, payload: [0x01])
             }
+            // noop-lite: Live mode motion and a pending Broadcast-HR write, once per link (this branch
+            // re-enters on every .withResponse ack, so both are flag-gated).
+            if liveMotionWanted && !liveMotionArmedThisLink {
+                liveMotionArmedThisLink = true
+                sendLiveMotionStart()
+            }
+            if let pending = broadcastHrPending, broadcastHrGateReport == nil {
+                broadcastHrPending = nil
+                setBroadcastHr(pending)
+            }
             startKeepAlive()                                    // re-subscribe + liveness watchdog
             // Kick the historical offload ONCE per connection — this is the 5/MG edition of the WHOOP4
             // connect-handshake (lines below). didWriteValueFor re-enters this `.whoop5` branch on EVERY
@@ -5641,6 +5822,16 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
                         continue
                     }
                     router.handle(frame: frame)
+                    handleLiveImuFrame(frame)
+                    // Broadcast HR (upstream #1061): the 119 write ack (recorded, never the proof) and the
+                    // 121 read-back that decides the verdict. Both no-op unless a write is being verified.
+                    if frame.count > 10, frame[8] == 0x24 {
+                        if frame[10] == WhoopCommand.setDeviceConfig.rawValue {
+                            handleBroadcastHrGateWriteAck(frame, cmdOff: 10)
+                        } else if frame[10] == WhoopCommand.getDeviceConfigValue.rawValue {
+                            handleBroadcastHrGateReadBack(frame)
+                        }
+                    }
                     // The same split as the WHOOP 4.0 loop above, and for the same reasons: the probe
                     // dispatches below branch on a raw opcode compare; the ones that verify do it inside
                     // their own decoder, the extended-battery / body-location probes and the write-ack
