@@ -1,0 +1,63 @@
+import SwiftUI
+
+/// Settings → Experiments → Strap test. See `StrapProbe` for what it may send.
+struct StrapTestView: View {
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var live: LiveState
+    @State private var logURL: URL?
+
+    private var ready: Bool { live.connected && live.encryptedBond }
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Status", value: live.connectionStatusLabel)
+                LabeledContent("Last strap event", value: live.lastEvent ?? "none yet")
+                LabeledContent("Double-taps this run", value: "\(model.doubleTapCount)")
+            } footer: {
+                Text("Double-tap the strap and watch the counter. If it stays at 0, the 5.0 doesn't report taps.")
+            }
+
+            Section {
+                HStack {
+                    ForEach([1, 2, 4, 8], id: \.self) { n in
+                        Button("×\(n)") { model.probeBuzz(loops: n) }
+                            .buttonStyle(.bordered)
+                    }
+                }
+            } header: {
+                Text("Buzz")
+            } footer: {
+                Text("Each sends one buzz command with that many pulses.")
+            }
+
+            Section {
+                Button("Alarm in \(StrapProbe.testAlarmLeadMinutes) minutes") { model.probeAlarmSoon() }
+                Button("Read back stored alarm") { model.probeReadAlarm() }
+                Button("Disarm alarm") { model.probeDisarm() }
+                Button("Restore my daily alarm") { model.probeRestoreDailyAlarm() }
+            } header: {
+                Text("Alarm")
+            } footer: {
+                Text("The test alarm replaces your daily alarm on the strap. Tap Restore when done. Lock the phone and wait: the strap should buzz on its own.")
+            }
+            .disabled(!ready)
+
+            Section {
+                ForEach(Array(live.log.suffix(40).reversed().enumerated()), id: \.offset) { _, line in
+                    Text(line).font(.caption2.monospaced()).lineLimit(3)
+                }
+            } header: {
+                Text("Strap log (newest first)")
+            }
+
+            Section {
+                Button("Prepare strap log") { logURL = try? model.exportLogFile() }
+                if let logURL {
+                    ShareLink(item: logURL) { Label("Share strap log", systemImage: "doc.text") }
+                }
+            }
+        }
+        .navigationTitle("Strap test")
+    }
+}

@@ -44,3 +44,11 @@ it with your own Apple ID on the phone. A free Apple ID works; the app then need
 ## 5. Send a log when something is off
 Settings → Diagnostics → **Prepare strap log** → **Share strap log** (Mail, Files, AirDrop…). Serials and
 Bluetooth addresses are masked. The log covers this app run, so share it before force-quitting.
+
+## Strap test (optional experiments)
+Settings → turn on **Experiments** → **Strap test**. With the strap connected:
+1. Tap the buzz buttons (×1, ×2, ×4, ×8) and note whether the pulse count you feel matches.
+2. Double-tap the strap a few times and watch the "Double-taps this run" counter.
+3. Tap **Alarm in 2 minutes**, lock the phone, wait. Note whether the strap buzzes on its own.
+   Then tap **Restore my daily alarm**.
+4. Tap **Prepare strap log** → **Share strap log** and send the log, with what you felt.

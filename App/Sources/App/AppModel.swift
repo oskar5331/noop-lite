@@ -26,6 +26,7 @@ final class AppModel: ObservableObject {
     static let selectedModelKey = "selectedWhoopModel"   // the key `WhoopModel.persisted` reads
     static let alarmEnabledKey = "noopLite.alarmEnabled"
     static let alarmMinutesKey = "noopLite.alarmMinutes"
+    static let experimentsEnabledKey = "noopLite.experimentsEnabled"
 
     let live: LiveState
     let ble: BLEManager
@@ -42,6 +43,12 @@ final class AppModel: ObservableObject {
     @Published var alarmMinutes: Int {
         didSet { UserDefaults.standard.set(alarmMinutes, forKey: Self.alarmMinutesKey) }
     }
+    /// Settings → Experiments. Off by default; shows the Strap test screen (see StrapProbe.swift).
+    @Published var experimentsEnabled: Bool {
+        didSet { UserDefaults.standard.set(experimentsEnabled, forKey: Self.experimentsEnabledKey) }
+    }
+    /// Double-taps the strap reported live since launch (Strap test screen readout).
+    @Published var doubleTapCount = 0
 
     private var cancellables = Set<AnyCancellable>()
     private var alarmRearmTimer: Timer?
@@ -54,6 +61,7 @@ final class AppModel: ObservableObject {
         selectedModel = d.string(forKey: Self.selectedModelKey).flatMap(WhoopModel.init(rawValue:)) ?? .whoop5mg
         alarmEnabled = d.bool(forKey: Self.alarmEnabledKey)
         alarmMinutes = d.object(forKey: Self.alarmMinutesKey) as? Int ?? 7 * 60
+        experimentsEnabled = d.bool(forKey: Self.experimentsEnabledKey)
 
         let live = LiveState()
         self.live = live
@@ -91,6 +99,13 @@ final class AppModel: ObservableObject {
         live.onSmartAlarmFired = { [weak self] in
             guard let self, self.alarmEnabled else { return }
             self.applySmartAlarm()
+        }
+        // Live double-tap (FrameRouter dedups replays). Counted and logged so the Strap test screen can
+        // answer "does a 5.0 report double-tap at all?". No action is bound to it yet.
+        live.onDoubleTap = { [weak self] in
+            guard let self else { return }
+            self.doubleTapCount += 1
+            self.live.append(log: Self.stamped("Probe: DOUBLE_TAP received (#\(self.doubleTapCount) this run)"))
         }
         scheduleDailySmartAlarmRearm()
     }

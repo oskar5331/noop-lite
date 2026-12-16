@@ -19,6 +19,7 @@ struct SettingsView: View {
                 alarmSection
                 exportSection
                 logSection
+                experimentsSection
                 Section {
                     Text("noop-lite keeps everything on this iPhone. No account, no network.")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -114,6 +115,17 @@ struct SettingsView: View {
             Text("Diagnostics")
         } footer: {
             Text("The strap log is what to send when something doesn't work. Serials and Bluetooth addresses are masked.")
+        }
+    }
+
+    private var experimentsSection: some View {
+        Section {
+            Toggle("Experiments", isOn: $model.experimentsEnabled)
+            if model.experimentsEnabled {
+                NavigationLink("Strap test") { StrapTestView() }
+            }
+        } footer: {
+            Text("Tools for checking what the strap really does: buzz counts, a test alarm, double-tap. Off by default.")
         }
     }
 

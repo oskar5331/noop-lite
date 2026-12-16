@@ -3954,6 +3954,16 @@ public final class BLEManager: NSObject, ObservableObject {
         log("Buzz: one-shot fired (patternId=2 loops=3 + runAlarm, acked)")
     }
 
+    /// noop-lite Strap test probe: a buzz with an explicit pulse count (1...8), acknowledged. Uses the
+    /// same hardware-confirmed notify buzz as `buzzStrapOnce`, minus its RUN_ALARM belt-and-braces, so the
+    /// count the wrist feels is the count sent. On a 5/MG `send` remaps cmd 79 and reads `payload[1]` as
+    /// the loop count; a WHOOP 4.0 reads the same byte as its loop count.
+    func buzzStrap(loops: Int) {
+        let n = UInt8(min(max(loops, 1), 8))
+        send(.runHapticsPattern, payload: [2, n, 0, 0, 0], writeType: .withResponse)
+        log("Probe: buzz x\(n) sent (acked write)")
+    }
+
     /// Haptic Clock (#460): buzz the current wall-clock time out on the strap so the user can read it
     /// off their wrist without a screen. The pure, unit-tested `HapticClock` encoder turns now into an
     /// ordered pulse list (long = a "ten", short = a "unit", in HH-tens / HH-units / MM-tens / MM-units
