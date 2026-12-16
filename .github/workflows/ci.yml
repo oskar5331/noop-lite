@@ -42,7 +42,11 @@ jobs:
           echo "Simulator: $SIM"
           xcodebuild -scheme NoopLite -configuration Debug \
             -destination "platform=iOS Simulator,name=$SIM" \
-            CODE_SIGNING_ALLOWED=NO test | tail -200
+            CODE_SIGNING_ALLOWED=NO test > test.log 2>&1 && rc=0 || rc=$?
+          tail -120 test.log
+          echo "---- failing assertions and test cases (whole log) ----"
+          grep -E ": error: |' failed \(" test.log | head -200 || true
+          exit $rc
       - name: Build for device (unsigned)
         run: |
           set -o pipefail
