@@ -7,3 +7,4 @@ DerivedData/
 Packages/*/.build/
 xcuserdata/
 .swiftpm/
+Config/Local.xcconfig

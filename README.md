@@ -11,4 +11,5 @@ License 1.0.0 (see LICENSE, NOTICE, ATTRIBUTION.md). Personal, non-commercial us
 - Where each module came from upstream: [UPSTREAM.md](UPSTREAM.md)
 - Protocol reference: [docs/protocol/](docs/protocol/)
 - App layer copy/trim spec: [docs/APP_TRIM.md](docs/APP_TRIM.md)
+- Set up and build on a Mac: [docs/BUILD_MAC.md](docs/BUILD_MAC.md)
 - Agent instructions: [AGENTS.md](AGENTS.md)

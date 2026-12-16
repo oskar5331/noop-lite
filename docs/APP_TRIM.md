@@ -38,3 +38,8 @@ widgets, watch, Live Activities, App Intents, i18n, StrandDesign, StrandAnalytic
 - History: per-night list with sleep duration, resting HR, HRV (RMSSD). Compute these directly from
   stored HR/RR and the strap's sleep-state samples; small pure functions with unit tests.
 - Settings: pair/unpair, silent alarm time + on/off, export CSV/JSON via the share sheet.
+
+## Signing contract (must match docs/BUILD_MAC.md)
+`project.yml` reads `Config/Local.xcconfig` (gitignored, optional) for `BUNDLE_ID_PREFIX` and
+`DEVELOPMENT_TEAM`. Bundle id: `$(BUNDLE_ID_PREFIX).nooplite`, default prefix `com.example`.
+Project/scheme name: `NoopLite`.

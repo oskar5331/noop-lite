@@ -31,7 +31,7 @@ PROXY_CA=~/.ccr/ca-bundle.crt tools/linux-swift/test.sh Packages/WhoopStore
 # Decode captured frames with the app's own decoder
 cd Packages/WhoopProtocol && swift run whoop-decode --family whoop5 --hex <frame-hex>
 ```
-The iOS app (`App/`, planned) is built on a Mac: `xcodegen generate` from `project.yml`, then Xcode.
+Full Mac setup and build guide: [docs/BUILD_MAC.md](docs/BUILD_MAC.md). The iOS app (`App/`, planned) is built on a Mac:
 `project.yml` is the source of truth; never commit the generated `.xcodeproj`.
 
 ## Architecture
