@@ -47,7 +47,7 @@ Bluetooth addresses are masked. The log covers this app run, so share it before 
 
 ## Strap test (optional experiments)
 Settings → turn on **Experiments** → **Strap test**. With the strap connected:
-1. Tap the buzz buttons (×1, ×2, ×4, ×8) and note whether the pulse count you feel matches.
+1. Tap the buzz buttons (×1, ×2, ×3, ×5) and note whether the pulse count you feel matches.
 2. Double-tap the strap a few times and watch the "Double-taps this run" counter.
 3. Tap **Alarm in 2 minutes**, lock the phone, wait. Note whether the strap buzzes on its own.
    Then tap **Restore my daily alarm**.

@@ -18,4 +18,9 @@ final class StrapProbeTests: XCTestCase {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         XCTAssertGreaterThan(StrapProbe.testAlarmDate(now: now, leadMinutes: 0, calendar: utc), now)
     }
+
+    func testBuzzChoicesNeverExceedTheCap() {
+        XCTAssertTrue(StrapProbe.buzzChoices.allSatisfy { $0 >= 1 && $0 <= StrapProbe.maxBuzzLoops })
+        XCTAssertLessThanOrEqual(StrapProbe.maxBuzzLoops, 5)
+    }
 }

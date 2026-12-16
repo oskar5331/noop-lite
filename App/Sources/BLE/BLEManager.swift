@@ -3959,7 +3959,9 @@ public final class BLEManager: NSObject, ObservableObject {
     /// count the wrist feels is the count sent. On a 5/MG `send` remaps cmd 79 and reads `payload[1]` as
     /// the loop count; a WHOOP 4.0 reads the same byte as its loop count.
     func buzzStrap(loops: Int) {
-        let n = UInt8(min(max(loops, 1), 8))
+        // Capped at 5: the most upstream ever sent (interval-timer completion cue). x8 (overallLoop byte 7)
+        // left a WHOOP 5.0 buzzing continuously on 2026-12-16, and the 5/MG has no confirmed stop command.
+        let n = UInt8(min(max(loops, 1), StrapProbe.maxBuzzLoops))
         send(.runHapticsPattern, payload: [2, n, 0, 0, 0], writeType: .withResponse)
         log("Probe: buzz x\(n) sent (acked write)")
     }

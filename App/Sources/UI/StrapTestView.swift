@@ -20,7 +20,7 @@ struct StrapTestView: View {
 
             Section {
                 HStack {
-                    ForEach([1, 2, 4, 8], id: \.self) { n in
+                    ForEach(StrapProbe.buzzChoices, id: \.self) { n in
                         Button("×\(n)") { model.probeBuzz(loops: n) }
                             .buttonStyle(.bordered)
                     }
@@ -28,7 +28,7 @@ struct StrapTestView: View {
             } header: {
                 Text("Buzz")
             } footer: {
-                Text("Each sends one buzz command with that many pulses.")
+                Text("Each sends one buzz command with that many pulses (5 at most). If the strap keeps buzzing, double-tap it or put it on the charger.")
             }
 
             Section {

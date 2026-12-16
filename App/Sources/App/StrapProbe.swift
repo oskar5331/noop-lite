@@ -9,6 +9,11 @@ import WhoopProtocol
 /// allowlist already admits (haptics, alarm set/get/disable). It adds no new opcodes and never writes
 /// device config. Every action leaves a "Probe:" line in the strap log so a shared log tells the story.
 enum StrapProbe {
+    /// Largest buzz count the probe sends. Upstream never sent more than 5; x8 wedged a 5.0 buzzing.
+    static let maxBuzzLoops = 5
+    /// Buzz counts offered on the Strap test screen.
+    static let buzzChoices = [1, 2, 3, 5]
+
     /// Minutes ahead the test alarm is armed.
     static let testAlarmLeadMinutes = 2
 
