@@ -1,0 +1,134 @@
+import SwiftUI
+
+/// Pair / forget the strap, the silent haptic alarm, data export and the strap log.
+struct SettingsView: View {
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var live: LiveState
+    @EnvironmentObject private var repo: Repository
+
+    @State private var confirmForget = false
+    @State private var exportURLs: [URL] = []
+    @State private var exportError: String?
+    @State private var preparing = false
+    @State private var logURL: URL?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                strapSection
+                alarmSection
+                exportSection
+                logSection
+                Section {
+                    Text("noop-lite keeps everything on this iPhone. No account, no network.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("Settings")
+        }
+    }
+
+    private var strapSection: some View {
+        Section {
+            Picker("Strap", selection: $model.selectedModel) {
+                ForEach(WhoopModel.allCases) { Text($0.displayName).tag($0) }
+            }
+            LabeledContent("Status", value: live.connectionStatusLabel)
+            if live.connected {
+                Button("Disconnect") { model.disconnect() }
+                Button("Buzz strap") { model.buzz() }
+                    .disabled(!live.encryptedBond)
+            } else {
+                Button("Scan and pair") { model.scan() }
+            }
+            Button("Forget strap", role: .destructive) { confirmForget = true }
+                .confirmationDialog("Forget this strap?", isPresented: $confirmForget, titleVisibility: .visible) {
+                    Button("Forget", role: .destructive) { model.forgetStrap() }
+                } message: {
+                    Text("Stops auto-reconnect and drops the link. Stored data stays. Put the strap in pairing mode to pair again.")
+                }
+        } header: {
+            Text("Strap")
+        } footer: {
+            Text("To pair: close the official WHOOP app (or turn its Bluetooth off), put the strap in pairing mode, then tap Scan and pair. iOS asks to pair once.")
+        }
+    }
+
+    private var alarmTime: Binding<Date> {
+        Binding(
+            get: {
+                Calendar.current.date(bySettingHour: model.alarmMinutes / 60, minute: model.alarmMinutes % 60,
+                                      second: 0, of: Date()) ?? Date()
+            },
+            set: { d in
+                let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+                model.alarmMinutes = (c.hour ?? 7) * 60 + (c.minute ?? 0)
+                if model.alarmEnabled { model.applySmartAlarm() }
+            })
+    }
+
+    private var alarmSection: some View {
+        Section {
+            Toggle("Silent alarm", isOn: Binding(
+                get: { model.alarmEnabled },
+                set: { model.alarmEnabled = $0; model.applySmartAlarm() }))
+            DatePicker("Wake time", selection: alarmTime, displayedComponents: .hourAndMinute)
+                .disabled(!model.alarmEnabled)
+        } header: {
+            Text("Haptic alarm")
+        } footer: {
+            Text("The strap vibrates at the wake time, even if the phone is asleep. Re-armed daily and on every reconnect. Experimental on WHOOP 5.0: check the strap log for the \"Alarm:\" readback line.")
+        }
+    }
+
+    private var exportSection: some View {
+        Section {
+            HStack {
+                Button("Prepare CSV") { prepare(.csv) }
+                Spacer()
+                Button("Prepare JSON") { prepare(.json) }
+            }
+            .buttonStyle(.borderless)
+            .disabled(preparing)
+            if !exportURLs.isEmpty {
+                ShareLink(items: exportURLs) {
+                    Label("Share \(exportURLs.count == 1 ? exportURLs[0].lastPathComponent : "\(exportURLs.count) files")",
+                          systemImage: "square.and.arrow.up")
+                }
+            }
+            if let exportError { Text(exportError).font(.footnote).foregroundStyle(.red) }
+        } header: {
+            Text("Export (last 30 days)")
+        }
+    }
+
+    private var logSection: some View {
+        Section {
+            Button("Prepare strap log") {
+                logURL = try? model.exportLogFile()
+            }
+            if let logURL {
+                ShareLink(item: logURL) { Label("Share strap log", systemImage: "doc.text") }
+            }
+        } header: {
+            Text("Diagnostics")
+        } footer: {
+            Text("The strap log is what to send when something doesn't work. Serials and Bluetooth addresses are masked.")
+        }
+    }
+
+    private func prepare(_ format: Repository.ExportFormat) {
+        preparing = true
+        exportError = nil
+        Task {
+            defer { preparing = false }
+            do {
+                await repo.refresh()
+                exportURLs = try await repo.export(format)
+            } catch {
+                exportURLs = []
+                exportError = error.localizedDescription
+            }
+        }
+    }
+}

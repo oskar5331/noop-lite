@@ -1,0 +1,176 @@
+import Foundation
+import Combine
+import WhoopProtocol
+import WhoopStore
+
+/// App-wide model: owns the live state, the BLE engine and the read-side repository, and holds the
+/// handful of user settings the MVP has (strap model, silent alarm).
+///
+/// noop-lite replacement for upstream's 2.7k-line `AppModel`. Kept from upstream: `logTimeFormatter` /
+/// `stamped` (the strap-log line format), `scan`/`disconnect`, the alarm apply / re-arm wiring
+/// (`applySmartAlarm`, `nextSmartAlarmDate`, the `connectSettled` + `disarmPending` re-apply and the daily
+/// re-arm timer, #34/#730). Everything else (scoring, coach, imports, HealthKit, notifications, workouts,
+/// source coordinator) is gone.
+@MainActor
+final class AppModel: ObservableObject {
+    /// `HH:mm:ss`, matching `BLEManager.logTimeFormatter`, so every strap-log line reads the same.
+    static let logTimeFormatter: DateFormatter = {
+        let f = DateFormatter(); f.dateFormat = "HH:mm:ss"; return f
+    }()
+
+    /// One of our own strap-log lines, stamped like the lines around it.
+    static func stamped(_ line: String) -> String {
+        "[\(logTimeFormatter.string(from: Date()))] \(line)"
+    }
+
+    static let selectedModelKey = "selectedWhoopModel"   // the key `WhoopModel.persisted` reads
+    static let alarmEnabledKey = "noopLite.alarmEnabled"
+    static let alarmMinutesKey = "noopLite.alarmMinutes"
+
+    let live: LiveState
+    let ble: BLEManager
+    let repo: Repository
+
+    /// The strap family the user pairs. noop-lite targets WHOOP 5.0, so that is the default.
+    @Published var selectedModel: WhoopModel {
+        didSet { UserDefaults.standard.set(selectedModel.rawValue, forKey: Self.selectedModelKey) }
+    }
+    @Published var alarmEnabled: Bool {
+        didSet { UserDefaults.standard.set(alarmEnabled, forKey: Self.alarmEnabledKey) }
+    }
+    /// Wake time as minutes after local midnight.
+    @Published var alarmMinutes: Int {
+        didSet { UserDefaults.standard.set(alarmMinutes, forKey: Self.alarmMinutesKey) }
+    }
+
+    private var cancellables = Set<AnyCancellable>()
+    private var alarmRearmTimer: Timer?
+
+    init() {
+        let d = UserDefaults.standard
+        if d.string(forKey: Self.selectedModelKey) == nil {
+            d.set(WhoopModel.whoop5mg.rawValue, forKey: Self.selectedModelKey)
+        }
+        selectedModel = d.string(forKey: Self.selectedModelKey).flatMap(WhoopModel.init(rawValue:)) ?? .whoop5mg
+        alarmEnabled = d.bool(forKey: Self.alarmEnabledKey)
+        alarmMinutes = d.object(forKey: Self.alarmMinutesKey) as? Int ?? 7 * 60
+
+        let live = LiveState()
+        self.live = live
+        self.ble = BLEManager(state: live, deviceId: "my-whoop")
+        self.repo = Repository(deviceId: "my-whoop")
+
+        // One store per process: BLEManager opens it (on Bluetooth poweredOn); the read side follows.
+        ble.$openStore.compactMap { $0 }.sink { [weak self] store in
+            guard let self else { return }
+            self.repo.attach(store: store)
+            self.repo.deviceId = self.ble.deviceId
+            Task { await self.repo.refresh() }
+        }.store(in: &cancellables)
+        // #1303: the strap can re-key onto its serial identity; the read side follows it.
+        ble.onSerialIdentityAdopted = { [weak self] serialId in
+            guard let self else { return }
+            self.repo.deviceId = serialId
+            Task { await self.repo.refresh() }
+        }
+        // Each completed sync stamps lastSyncedAt; recompute the nights then.
+        live.$lastSyncedAt.dropFirst().removeDuplicates().sink { [weak self] _ in
+            guard let self else { return }
+            Task {
+                self.repo.deviceId = self.ble.deviceId
+                await self.repo.refresh()
+            }
+        }.store(in: &cancellables)
+        // Upstream #34 / #730: (re)apply the alarm once a connect has SETTLED (cmd-notify confirmed), never
+        // mid-handshake; also re-send a dropped disarm. dropFirst skips the launch value.
+        live.$connectSettled.dropFirst().sink { [weak self] _ in
+            guard let self, self.alarmEnabled || self.ble.disarmPending else { return }
+            self.applySmartAlarm()
+        }.store(in: &cancellables)
+        // Re-arm the next day's alarm the moment the strap reports it fired.
+        live.onSmartAlarmFired = { [weak self] in
+            guard let self, self.alarmEnabled else { return }
+            self.applySmartAlarm()
+        }
+        scheduleDailySmartAlarmRearm()
+    }
+
+    // MARK: - Strap
+
+    /// Start scanning for (and connect to) a strap of the chosen model.
+    func scan(model: WhoopModel? = nil) {
+        let chosen = model ?? selectedModel
+        if chosen != selectedModel { selectedModel = chosen }
+        ble.connect(model: chosen)
+    }
+
+    func disconnect() { ble.disconnect() }
+
+    /// Release the strap entirely: stop auto-reconnect and forget its identity (upstream "Remove").
+    func forgetStrap() { ble.forgetDevice(nil) }
+
+    func syncNow() { ble.syncNow() }
+
+    func buzz() { ble.buzzStrapOnce() }
+
+    // MARK: - Silent alarm
+
+    /// Arm (or disarm) the strap's firmware alarm from the current settings. Upstream `applySmartAlarm`
+    /// minus weekday sets, per-day overrides and the backup phone notification.
+    func applySmartAlarm() {
+        guard alarmEnabled else {
+            ble.disableStrapAlarm()
+            return
+        }
+        guard let next = Self.nextSmartAlarmDate(minutes: alarmMinutes, weekdays: []) else {
+            ble.disableStrapAlarm()
+            return
+        }
+        ble.armStrapAlarm(at: next)
+    }
+
+    /// The next strictly-future local time at `minutes` after midnight on an allowed weekday (empty =
+    /// every day). Copied from upstream unchanged (minus per-day overrides).
+    nonisolated static func nextSmartAlarmDate(minutes: Int,
+                                               weekdays: Set<Int>,
+                                               from now: Date = Date(),
+                                               calendar cal: Calendar = .current) -> Date? {
+        let valid = weekdays.filter { (1...7).contains($0) }
+        if !weekdays.isEmpty && valid.isEmpty { return nil }
+        for offset in 0...7 {
+            guard let day = cal.date(byAdding: .day, value: offset, to: now) else { continue }
+            let dow = cal.component(.weekday, from: day)
+            if !weekdays.isEmpty && !valid.contains(dow) { continue }
+            let hour = minutes / 60
+            let minute = minutes % 60
+            guard let fire = cal.date(bySettingHour: hour, minute: minute, second: 0, of: day) else { continue }
+            if fire <= now { continue }
+            return fire
+        }
+        return nil
+    }
+
+    /// The firmware alarm is one absolute instant with no recurrence; re-arm daily so a strap that stays
+    /// connected keeps waking the user after day one (upstream).
+    private func scheduleDailySmartAlarmRearm() {
+        alarmRearmTimer?.invalidate()
+        let cal = Calendar.current
+        guard let firstFire = cal.nextDate(after: Date(),
+                                           matching: DateComponents(hour: 0, minute: 1, second: 0),
+                                           matchingPolicy: .nextTime) else { return }
+        let timer = Timer(fire: firstFire, interval: 24 * 60 * 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.applySmartAlarm() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        alarmRearmTimer = timer
+    }
+
+    // MARK: - Log
+
+    /// The shareable strap log (PII-scrubbed as it is appended), written to a temp file for ShareLink.
+    func exportLogFile() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("noop-lite-strap-log.txt")
+        try Data(live.exportableLogText().utf8).write(to: url, options: .atomic)
+        return url
+    }
+}
