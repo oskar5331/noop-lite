@@ -19,5 +19,10 @@ let package = Package(
             .product(name: "WhoopProtocol", package: "WhoopProtocol"),
             .product(name: "WhoopStore", package: "WhoopStore"),
         ]),
+        .testTarget(name: "AppCoreTests", dependencies: [
+            "AppCore", "CoreBluetooth", "CombineStub",
+            .product(name: "WhoopProtocol", package: "WhoopProtocol"),
+            .product(name: "WhoopStore", package: "WhoopStore"),
+        ], resources: [.copy("Resources")]),
     ]
 )

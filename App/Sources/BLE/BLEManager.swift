@@ -1004,16 +1004,34 @@ public final class BLEManager: NSObject, ObservableObject {
         state.bonded = true
         state.encryptedBond = true
         didBond = true
+        connectHandshakeDone = true
     }
 
-    /// Test-only: the link drops (FakeStrap "disconnect"). Runs the same backfill teardown a real
-    /// disconnect does for an in-flight offload, then clears the transport.
+    /// Test-only: the link drops (FakeStrap "disconnect").
     func detachTransportForTesting() {
-        if backfilling { exitBackfilling(reason: "disconnect") }
         transport = nil
         state.connected = false
         state.bonded = false
+        state.encryptedBond = false
         didBond = false
+        connectHandshakeDone = false
+        // The backfill subset of `centralManager(_:didDisconnectPeripheral:error:)`'s reset, verbatim: a
+        // mid-sync disconnect bypasses exitBackfilling, so the next connect starts a fresh offload.
+        backfillStarted = false
+        consecutiveAutoContinues = 0
+        lastSessionEndTrim = nil
+        backfilling = false
+        state.backfilling = false
+        state.historyPendingSync = false
+        state.syncChunksThisSession = 0
+        lastOffloadFrameAt = nil
+        whoop5EmptyOffload.reset()
+        backfillTimeout?.cancel()
+        backfillTimeout = nil
+        backfillFrameQueue.removeAll()
+        backfillDraining = false
+        backfillTimer?.cancel()
+        backfillTimer = nil
     }
 
     /// Test-only: kick an offload the way a manual "Sync now" does.

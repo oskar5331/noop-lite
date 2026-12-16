@@ -47,6 +47,7 @@ public struct CBError: Error, Sendable {
              peerRemovedPairingInformation, encryptionTimedOut, tooManyLEPairedDevices
     }
     public let code: Code
+    public init(_ code: Code) { self.code = code }
     public static var errorDomain: String { CBErrorDomain }
     public static let unknown = Code.unknown, connectionTimeout = Code.connectionTimeout,
         peripheralDisconnected = Code.peripheralDisconnected, connectionFailed = Code.connectionFailed,
@@ -63,10 +64,13 @@ public struct CBATTError: Error, Sendable {
              insufficientResources
     }
     public let code: Code
+    public init(_ code: Code) { self.code = code }
     public static var errorDomain: String { CBATTErrorDomain }
     public static let insufficientAuthentication = Code.insufficientAuthentication,
         insufficientEncryption = Code.insufficientEncryption,
-        insufficientAuthorization = Code.insufficientAuthorization
+        insufficientAuthorization = Code.insufficientAuthorization,
+        requestNotSupported = Code.requestNotSupported, readNotPermitted = Code.readNotPermitted,
+        writeNotPermitted = Code.writeNotPermitted
 }
 
 open class CBAttribute: NSObject { open var uuid: CBUUID { CBUUID(string: "0000") } }

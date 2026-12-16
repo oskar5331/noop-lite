@@ -1,0 +1,97 @@
+import XCTest
+import CoreBluetooth
+import WhoopProtocol
+import WhoopStore
+@testable import NoopLite
+
+/// End-to-end over the transport seam: recorded WHOOP 5.0 frames in → BLEManager framing / routing /
+/// backfill → rows in a real (temp) WhoopStore, with no strap and no CoreBluetooth link.
+@MainActor
+final class FakeStrapTests: XCTestCase {
+    private func makeManager() async throws -> (BLEManager, LiveState, WhoopStore) {
+        let (store, dir) = try await makeTempStore()
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        let live = LiveState()
+        let ble = BLEManager(state: live, deviceId: "test-whoop")
+        await ble.attachStore(store)
+        return (ble, live, store)
+    }
+
+    private func offload() throws -> [CapturedFrame] { try CapturedFrame.load("whoop5_offload") }
+
+    func testFixtureSplitsIntoTwoChunksWithStartAndComplete() throws {
+        let strap = FakeStrap(offload: try offload())
+        XCTAssertEqual(strap.chunkCount, 2)
+    }
+
+    func testStandardHeartRateNotificationsAreStored() async throws {
+        let (ble, live, store) = try await makeManager()
+        let strap = FakeStrap(offload: [])
+        strap.attach(to: ble)
+        // Real WHOOP 5 0x2A37 payloads from the paired capture (HR + R-R words).
+        let capture = try JSONSerialization.jsonObject(
+            with: Data(contentsOf: XCTUnwrap(Bundle(for: FakeStrap.self).url(forResource: "whoop5_rr_paired_capture",
+                                                                             withExtension: "json")))) as? [String: Any]
+        let cases = try XCTUnwrap(capture?["cases"] as? [[String: Any]])
+        let standard = cases.compactMap { $0["standard_hex"] as? String }
+        XCTAssertFalse(standard.isEmpty)
+        for hex in standard {
+            strap.deliver(CapturedFrame(hex: hex, char: "2A37", ts_ms: nil))
+        }
+        XCTAssertNotNil(live.heartRate, "a standard HR notification must reach the live state")
+        await ble.flushStandardHRForLifecycle(reason: .explicit)
+        let now = Int(Date().timeIntervalSince1970)
+        let rows = try await store.hrSamples(deviceId: "test-whoop", from: now - 60, to: now + 60, limit: 100)
+        XCTAssertFalse(rows.isEmpty, "live standard-HR samples must be persisted")
+    }
+
+    func testBackfillOverRecordedHistoryAdvancesTheCursorAndStoresRows() async throws {
+        let (ble, live, store) = try await makeManager()
+        let strap = FakeStrap(offload: try offload())
+        strap.attach(to: ble)
+
+        XCTAssertTrue(ble.beginBackfillForTesting())
+        XCTAssertTrue(live.backfilling)
+        let finished = await waitUntil { !ble.isBackfillingForTesting }
+        XCTAssertTrue(finished, "the offload must reach HISTORY_COMPLETE")
+
+        XCTAssertEqual(strap.ackedChunks, 2, "both HISTORY_ENDs must be acked")
+        XCTAssertEqual(strap.commandNames.filter { $0.hasPrefix("HISTORICAL_DATA_RESULT") }.count, 2)
+        let cursor = try await store.cursor("strap_trim")
+        XCTAssertEqual(cursor, 112_193 + 16, "the cursor must sit at the last acked trim")
+        let hr = try await store.hrSamples(deviceId: "test-whoop", from: 0, to: Int.max / 2, limit: 1000)
+        XCTAssertGreaterThanOrEqual(hr.count, 3, "the worn records' heart rates must be stored")
+        XCTAssertNotNil(live.lastSyncedAt, "a completed offload stamps the last sync")
+    }
+
+    func testDroppedLinkMidBackfillResumesFromTheLastAckedChunk() async throws {
+        let (ble, live, store) = try await makeManager()
+        let strap = FakeStrap(offload: try offload())
+        strap.dropDuringChunk = 1
+        var dropped = false
+        strap.onDropped = { dropped = true }
+        strap.attach(to: ble)
+
+        XCTAssertTrue(ble.beginBackfillForTesting())
+        let reachedDrop = await waitUntil { dropped && strap.ackedChunks == 1 }
+        XCTAssertTrue(reachedDrop)
+        // Let the queued records drain, then lose the link before chunk 2's HISTORY_END.
+        _ = await waitUntil(timeout: 1) { false }
+        ble.detachTransportForTesting()
+        XCTAssertFalse(live.backfilling)
+        let cursorAfterDrop = try await store.cursor("strap_trim")
+        XCTAssertEqual(cursorAfterDrop, 112_193, "only the first chunk was acked before the drop")
+
+        // Reconnect: a fresh session resumes with the un-acked chunk and completes.
+        strap.attach(to: ble)
+        XCTAssertTrue(ble.beginBackfillForTesting())
+        let finished = await waitUntil { !ble.isBackfillingForTesting }
+        XCTAssertTrue(finished)
+        XCTAssertEqual(strap.ackedChunks, 2)
+        let cursor = try await store.cursor("strap_trim")
+        XCTAssertEqual(cursor, 112_193 + 16)
+        let hr = try await store.hrSamples(deviceId: "test-whoop", from: 0, to: Int.max / 2, limit: 1000)
+        XCTAssertEqual(Set(hr.map(\.ts)).count, hr.count, "re-sent records must not duplicate rows")
+        XCTAssertGreaterThanOrEqual(hr.count, 3)
+    }
+}
