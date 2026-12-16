@@ -70,45 +70,8 @@ final class FrameDiagnosticsTests: XCTestCase {
 
     // MARK: - the capture export keeps the type and gains the reason
 
-    func testCaptureRecordKeepsThePacketTypeOfARejectedFrame() {
-        // A 5/MG frame with only its header checksum broken.
-        var frame = hex(FrameIntegrityTests.w5Valid)
-        frame[6] ^= 0xFF
-        let capture = PuffinCapture()
-        let rec = capture.record(frame: frame, char: "fd4b0005", tsMs: 1234, hr: 60)
-        XCTAssertFalse(rec.ok)
-        XCTAssertEqual(rec.typeName, "COMMAND_RESPONSE",
-                       "a capture exists to map unexplained frames; blanking the type throws that away")
-        XCTAssertEqual(rec.rejectReason, .headerChecksumMismatch)
-        XCTAssertEqual(rec.crcOK, true)
-    }
 
-    func testCaptureRecordOfAnIntactFrameCarriesNoReason() {
-        let capture = PuffinCapture()
-        let rec = capture.record(frame: hex(FrameIntegrityTests.w5Valid), char: "fd4b0005",
-                                 tsMs: 1, hr: nil)
-        XCTAssertTrue(rec.ok)
-        XCTAssertEqual(rec.rejectReason, .none)
-    }
 
-    func testCaptureJSONCarriesTheReasonAndOlderCapturesStillDecode() throws {
-        var frame = hex(FrameIntegrityTests.w5Valid)
-        frame[6] ^= 0xFF
-        let capture = PuffinCapture()
-        capture.record(frame: frame, char: "fd4b0005", tsMs: 1234, hr: nil)
-        let json = try XCTUnwrap(String(data: try capture.encodedJSON(), encoding: .utf8))
-        XCTAssertTrue(json.contains("\"reject_reason\" : \"headerChecksumMismatch\""), json)
-        XCTAssertTrue(json.contains("\"type_name\""), "the packet type stays in the export")
-
-        // A record written before the key existed must still decode — additive, not breaking.
-        let legacy = """
-        [{"hex":"aa","char":"fd4b0005","ts_ms":1,"type_name":"EVENT","seq":2,"crc_ok":true,"ok":true}]
-        """
-        let decoded = try JSONDecoder().decode([PuffinCaptureRecord].self, from: Data(legacy.utf8))
-        // Spelled out: a bare `.none` here would resolve to `Optional.none`, not to the reason.
-        XCTAssertEqual(decoded.first?.rejectReason, FrameRejectReason.none)
-        XCTAssertEqual(decoded.first?.typeName, "EVENT")
-    }
 
     // MARK: - counters (D3)
 

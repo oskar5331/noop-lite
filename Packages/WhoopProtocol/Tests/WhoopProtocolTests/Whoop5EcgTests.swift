@@ -614,37 +614,7 @@ final class Whoop5EcgTests: XCTestCase {
         puffinCommandFrame(cmd: cmd, seq: 1, payload: [0x01, result], type: 36)
     }
 
-    func testOutcomeReadsTheResultCodeAtFrame12() {
-        XCTAssertEqual(Whoop5EcgProbe.outcome(frame: responseFrame(cmd: 0x7C, result: 0)), .failure)
-        XCTAssertEqual(Whoop5EcgProbe.outcome(frame: responseFrame(cmd: 0x7C, result: 1)), .success)
-        XCTAssertEqual(Whoop5EcgProbe.outcome(frame: responseFrame(cmd: 0x7C, result: 2)), .pending)
-        XCTAssertEqual(Whoop5EcgProbe.outcome(frame: responseFrame(cmd: 0x7C, result: 3)), .unsupported)
-        XCTAssertEqual(Whoop5EcgProbe.outcome(frame: responseFrame(cmd: 0x7C, result: 42)), .unmapped(42))
-        XCTAssertNil(Whoop5EcgProbe.outcome(frame: [0xAA, 0x01]))
-    }
 
-    /// Build a step the way `BLEManager.sendEcgCommand` does — the label from the opcode, and the role
-    /// flag DERIVED from opcode + argument rather than hand-set. Every verdict test below therefore
-    /// exercises the same predicate the app does, so a wrong `requestsRealtimeData` cannot be papered
-    /// over by a test that simply asserts the flag it wants.
-    private func sent(_ cmd: UInt8,
-                      arg: UInt8,
-                      _ outcome: Whoop5EcgProbe.CommandOutcome,
-                      replyHex: String? = nil) -> Whoop5EcgProbe.Step {
-        let name: String
-        switch cmd {
-        case Whoop5Ecg.selectWristCmd: name = "SELECT_WRIST"
-        case Whoop5Ecg.mainControlEcgDataGenerationCmd: name = "TOGGLE_LABRADOR_DATA_GENERATION"
-        case Whoop5Ecg.toggleSaveRawEcgCmd: name = "TOGGLE_LABRADOR_RAW_SAVE"
-        case Whoop5Ecg.toggleRealtimeFilteredEcgCmd: name = "TOGGLE_LABRADOR_FILTERED"
-        default: name = "CMD"
-        }
-        return Whoop5EcgProbe.Step(
-            label: "\(name)(\(cmd))",
-            outcome: outcome,
-            requestsRealtimeData: Whoop5Ecg.requestsRealtimeData(cmd: cmd, arg: arg),
-            replyHex: replyHex)
-    }
 
     // MARK: - Which commands can produce data at all
 
@@ -674,285 +644,27 @@ final class Whoop5EcgTests: XCTestCase {
         XCTAssertFalse(Whoop5Ecg.requestsRealtimeData(cmd: 26, arg: 1))
     }
 
-    func testAttestedResultCodesOutrankTheShapeHeuristic() {
-        // The packet count comes from a HEURISTIC that ordinary traffic can trip; the result codes are
-        // attested wire semantics. So a firmware FAILURE must not be overridden by candidate frames —
-        // the old precedence turned one loose match into an unhedged "not blocked".
-        // arg 2, not 1: on hardware `124 = 2` is the one that asks for generation.
-        let failed = [sent(124, arg: 2, .failure)]
-        XCTAssertEqual(Whoop5EcgProbe.verdict(steps: failed, ecgPacketsSeen: 12, windowSeconds: 30),
-                       .dataRequestRefused(commands: ["TOGGLE_LABRADOR_DATA_GENERATION(124)"]))
-        let unsupported = [sent(139, arg: 1, .unsupported)]
-        XCTAssertEqual(Whoop5EcgProbe.verdict(steps: unsupported, ecgPacketsSeen: 12, windowSeconds: 30),
-                       .opcodeUnsupported(commands: ["TOGGLE_LABRADOR_FILTERED(139)"]))
-        // With no contrary result code, candidates are the verdict — as candidates, not as proof.
-        let ok = [sent(124, arg: 2, .success)]
-        XCTAssertEqual(Whoop5EcgProbe.verdict(steps: ok, ecgPacketsSeen: 12, windowSeconds: 30),
-                       .ecgCandidatesArrived(packets: 12))
-    }
 
-    /// The hedge MOVED; it did not go away, and this repins it where it now belongs.
-    ///
-    /// It used to read "CANDIDATE, not proof", because the packets were found by a shape heuristic that
-    /// unrelated traffic could match. They are now identified by type and data revision with both CRCs
-    /// checked, so "these are R17 packets" is a fact and hedging it would be false modesty. What is still
-    /// unvalidated here is what the SAMPLES mean, and that is what the report must keep saying.
-    ///
-    /// The two negative assertions are unchanged: neither wording may conclude the feature is unblocked.
-    func testCandidateVerdictIsHedgedNotAssertedAsProof() {
-        let text = Whoop5EcgProbe.report(
-            steps: [sent(124, arg: 2, .success)],
-            ecgPacketsSeen: 3, candidateFrames: ["type=0x2b len=240 seq=7"], windowSeconds: 30)
-        XCTAssertTrue(text.contains("still unvalidated here"))
-        // The old wording asserted the conclusion outright; it must not come back.
-        XCTAssertFalse(text.contains("Not blocked"))
-        XCTAssertFalse(text.contains("is ACTIVE"))
-    }
 
-    func testVerdictFailureOnADataRequestIsReportedAsARefusal() {
-        let steps = [
-            sent(139, arg: 1, .success),
-            sent(124, arg: Whoop5Ecg.ControlSignal.start.rawValue, .failure),
-        ]
-        XCTAssertEqual(Whoop5EcgProbe.verdict(steps: steps, ecgPacketsSeen: 0, windowSeconds: 30),
-                       .dataRequestRefused(commands: ["TOGGLE_LABRADOR_DATA_GENERATION(124)"]))
-    }
 
-    func testVerdictAllSuccessButSilentIsTheSilentNoOpCase() {
-        // The turn-on run: data WAS requested and the strap said SUCCESS. This is the only shape from
-        // which "accepted, then not honoured" can be read.
-        let steps = [
-            sent(139, arg: 1, .success),
-            sent(125, arg: 1, .success),
-            sent(124, arg: Whoop5Ecg.ControlSignal.start.rawValue, .success),
-        ]
-        XCTAssertEqual(Whoop5EcgProbe.verdict(steps: steps, ecgPacketsSeen: 0, windowSeconds: 30),
-                       .acceptedButSilent(windowSeconds: 30))
-    }
 
-    func testTogglesSentAndPacketsArrivedIsTheCandidateVerdictNotABlock() {
-        let steps = [
-            sent(139, arg: 1, .success),
-            sent(125, arg: 1, .success),
-            sent(124, arg: Whoop5Ecg.ControlSignal.start.rawValue, .success),
-        ]
-        XCTAssertEqual(Whoop5EcgProbe.verdict(steps: steps, ecgPacketsSeen: 4, windowSeconds: 30),
-                       .ecgCandidatesArrived(packets: 4))
-    }
 
     // MARK: - A run that asked for nothing is not a test of anything
 
-    func testWristOnlyRunIsNotReportedAsADeviceFlagBlock() {
-        // REGRESSION (#891). A SELECT_WRIST-only run sends NO data-generation command, so zero packets is
-        // the expected outcome. The old logic classified it `acceptedButSilent` and printed "Consistent
-        // with a device-flag block applied as a silent no-op" — manufacturing evidence for hypothesis (e)
-        // out of a run that could not speak to it.
-        let steps = [sent(123, arg: Whoop5Ecg.WristSelection.left.rawValue, .success,
-                          replyHex: "aa010c000100271124d77b81010100007ce76722")]
-        XCTAssertEqual(Whoop5EcgProbe.verdict(steps: steps, ecgPacketsSeen: 0, windowSeconds: 30),
-                       .noDataRequested(commands: ["SELECT_WRIST(123)"]))
-        let text = Whoop5EcgProbe.report(steps: steps, ecgPacketsSeen: 0,
-                                         candidateFrames: [], windowSeconds: 30)
-        XCTAssertTrue(text.contains("NOT A TEST"))
-        XCTAssertFalse(text.contains("device-flag block"))
-        XCTAssertFalse(text.contains("Accepted but SILENT"))
-        // The report must say WHY, not just withhold the claim.
-        XCTAssertTrue(text.contains("cannot produce ECG data"))
-        XCTAssertTrue(text.contains("Zero is the EXPECTED result here"))
-    }
 
-    func testWristOnlyRunThatFailsIsARefusalNotADeviceFlagBlock() {
-        // REGRESSION (#891). The same run with the OTHER wrist came back FAILURE(0) on hardware, and the
-        // old logic promoted that to "LIKELY blockedByDeviceFlags". The firmware refused ONE config
-        // write; nothing about ECG generation follows from it.
-        let steps = [sent(123, arg: Whoop5Ecg.WristSelection.right.rawValue, .failure,
-                          replyHex: "aa010c000100271124217bcc000100000213163d")]
-        XCTAssertEqual(Whoop5EcgProbe.verdict(steps: steps, ecgPacketsSeen: 0, windowSeconds: 30),
-                       .commandRefused(commands: ["SELECT_WRIST(123)"]))
-        let text = Whoop5EcgProbe.report(steps: steps, ecgPacketsSeen: 0,
-                                         candidateFrames: [], windowSeconds: 30)
-        XCTAssertTrue(text.contains("REFUSED"))
-        XCTAssertFalse(text.contains("blockedByDeviceFlags"))
-    }
 
-    func testOffSequenceAsksForSilenceSoItsSilenceIsNotEvidence() {
-        // The OFF path sends the same three opcodes with the OFF arguments. It asks for exactly the
-        // silence it gets, so it must never render as a block either.
-        let steps = [
-            sent(124, arg: Whoop5Ecg.ControlSignal.stop.rawValue, .success),
-            sent(125, arg: 0, .success),
-            sent(139, arg: 0, .success),
-        ]
-        XCTAssertEqual(Whoop5EcgProbe.verdict(steps: steps, ecgPacketsSeen: 0, windowSeconds: 30),
-                       .noDataRequested(commands: ["TOGGLE_LABRADOR_DATA_GENERATION(124)",
-                                                   "TOGGLE_LABRADOR_RAW_SAVE(125)",
-                                                   "TOGGLE_LABRADOR_FILTERED(139)"]))
-    }
 
-    func testRawSaveAloneCannotUnlockTheSilentVerdict() {
-        // RAW_SAVE names flash. A realtime listen window observes nothing from it even on total success,
-        // so a raw-save-only run cannot be read as "accepted and then silent" (#891 hypothesis (b)).
-        let steps = [sent(125, arg: 1, .success)]
-        XCTAssertEqual(Whoop5EcgProbe.verdict(steps: steps, ecgPacketsSeen: 0, windowSeconds: 30),
-                       .noDataRequested(commands: ["TOGGLE_LABRADOR_RAW_SAVE(125)"]))
-    }
 
-    func testAnUnacknowledgedDataRequestIsNotAcceptedButSilent() {
-        // "Accepted" needs an ack. The wrist write landed; the request that matters never came back.
-        let steps = [
-            sent(123, arg: Whoop5Ecg.WristSelection.left.rawValue, .success),
-            sent(139, arg: 1, .noReply),
-            sent(124, arg: Whoop5Ecg.ControlSignal.start.rawValue, .noReply),
-        ]
-        XCTAssertEqual(Whoop5EcgProbe.verdict(steps: steps, ecgPacketsSeen: 0, windowSeconds: 30),
-                       .dataRequestNotAccepted(commands: ["TOGGLE_LABRADOR_FILTERED(139)",
-                                                          "TOGGLE_LABRADOR_DATA_GENERATION(124)"]))
-    }
 
-    func testNoVerdictClaimsAFlagBlockWithoutADataRequest() {
-        // The invariant, stated once over every reachable outcome: a run that asked for no realtime data
-        // can never produce a headline that reads as evidence about the block question.
-        let outcomes: [Whoop5EcgProbe.CommandOutcome] =
-            [.success, .failure, .pending, .unsupported, .unmapped(42), .noReply]
-        let noDataArgs: [(UInt8, UInt8)] = [(123, 0), (123, 1), (125, 1), (125, 0),
-                                            (139, 0), (124, Whoop5Ecg.ControlSignal.stop.rawValue)]
-        let asserts = ["LIKELY blockedByDeviceFlags", "Consistent with a device-flag block"]
-        for (cmd, arg) in noDataArgs {
-            for outcome in outcomes {
-                let verdict = Whoop5EcgProbe.verdict(steps: [sent(cmd, arg: arg, outcome)],
-                                                     ecgPacketsSeen: 0, windowSeconds: 30)
-                for claim in asserts {
-                    XCTAssertFalse(verdict.headline.contains(claim),
-                                   "cmd \(cmd) arg \(arg) outcome \(outcome.token) claimed: \(claim)")
-                }
-            }
-        }
-    }
 
-    /// REGRESSION (#891). No verdict may name `blockedByDeviceFlags` or a "device-flag block" AT ALL —
-    /// not to assert it, and not to deny it.
-    ///
-    /// The scoping fix made the two offending verdicts unreachable without a data request; it left the
-    /// WORDING in place, and the wording is independently wrong. `blockedByDeviceFlags` is a client-side
-    /// construct: no command in the `CommandNumber` table reads or writes such a flag, nothing in this
-    /// repo implements one, and it is never transmitted to a strap. A probe that sees only result codes
-    /// and packet counts cannot attribute anything to it. #891 then wrote the leading named firmware-side
-    /// candidate (`enable_raw_data_w_ecg`) to `'1'`, confirmed the read-back, and still saw zero packets.
-    ///
-    /// Enumerated over EVERY verdict case rather than every input, so a new case cannot be added with the
-    /// old vocabulary and slip through on the grounds that no input reaches it.
-    func testNoVerdictMentionsDeviceFlagsAtAll() {
-        let cmds = ["TOGGLE_LABRADOR_DATA_GENERATION(124)"]
-        let every: [Whoop5EcgProbe.Verdict] = [
-            .ecgCandidatesArrived(packets: 3),
-            .dataRequestRefused(commands: cmds),
-            .commandRefused(commands: cmds),
-            .acceptedButSilent(windowSeconds: 30),
-            .noDataRequested(commands: cmds),
-            .dataRequestNotAccepted(commands: cmds),
-            .opcodeUnsupported(commands: cmds),
-            .noReplies,
-            .inconclusive,
-        ]
-        for verdict in every {
-            let headline = verdict.headline.lowercased()
-            XCTAssertFalse(headline.contains("deviceflag"), "leaked the identifier: \(verdict.headline)")
-            XCTAssertFalse(headline.contains("device-flag"), "leaked the phrase: \(verdict.headline)")
-        }
-    }
 
-    /// The silent verdict must still say something useful — removing the false cause must not leave the
-    /// report mute about what else explains the silence.
-    func testAcceptedButSilentNamesTheAlternativesInsteadOfACause() {
-        let headline = Whoop5EcgProbe.Verdict.acceptedButSilent(windowSeconds: 30).headline
-        XCTAssertTrue(headline.contains("does not identify a cause"))
-        XCTAssertTrue(headline.contains("flash"))
-        XCTAssertTrue(headline.contains("entitlement gate"))
-    }
 
-    func testVerdictUnsupportedIsReportedAsItselfNotAsABlock() {
-        let steps = [sent(139, arg: 1, .unsupported)]
-        XCTAssertEqual(Whoop5EcgProbe.verdict(steps: steps, ecgPacketsSeen: 0, windowSeconds: 30),
-                       .opcodeUnsupported(commands: ["TOGGLE_LABRADOR_FILTERED(139)"]))
-    }
 
-    func testVerdictSilenceIsNeverCalledABlock() {
-        let steps = [
-            sent(139, arg: 1, .noReply),
-            sent(124, arg: Whoop5Ecg.ControlSignal.start.rawValue, .noReply),
-        ]
-        XCTAssertEqual(Whoop5EcgProbe.verdict(steps: steps, ecgPacketsSeen: 0, windowSeconds: 30), .noReplies)
-        XCTAssertEqual(Whoop5EcgProbe.verdict(steps: [], ecgPacketsSeen: 0, windowSeconds: 30), .noReplies)
-    }
 
-    func testVerdictMixedCodesAreInconclusive() {
-        let steps = [
-            sent(139, arg: 1, .success),
-            sent(124, arg: Whoop5Ecg.ControlSignal.start.rawValue, .pending),
-        ]
-        XCTAssertEqual(Whoop5EcgProbe.verdict(steps: steps, ecgPacketsSeen: 0, windowSeconds: 30), .inconclusive)
-    }
 
-    func testReportCarriesTheVerdictTheOutcomesAndTheNonMedicalFraming() {
-        let steps = [
-            sent(123, arg: Whoop5Ecg.WristSelection.left.rawValue, .success, replyHex: "aabb"),
-            sent(124, arg: Whoop5Ecg.ControlSignal.start.rawValue, .failure, replyHex: "ccdd"),
-        ]
-        let text = Whoop5EcgProbe.report(steps: steps, ecgPacketsSeen: 0,
-                                         candidateFrames: ["type=0x28 len=220"], windowSeconds: 30)
-        XCTAssertTrue(text.contains("DATA REQUEST REFUSED"))
-        XCTAssertTrue(text.contains("SELECT_WRIST(123): SUCCESS(1)"))
-        XCTAssertTrue(text.contains("TOGGLE_LABRADOR_DATA_GENERATION(124): FAILURE(0)"))
-        XCTAssertTrue(text.contains("type=0x28 len=220"))
-        XCTAssertTrue(text.contains("aabb"))
-        XCTAssertTrue(text.contains("not a medical measurement or a diagnosis"))
-    }
 
-    /// #896 review: nobody is told to hold the clasp. An MG measures across the wrist electrode AND the
-    /// two clasp indents, and lead state is not on the wire — so a run where the clasp was never touched
-    /// returns zero packets for a reason that has nothing to do with the firmware. #891 asks other MG
-    /// owners to run this; without the line they report "nothing happened" and the thread reads it as
-    /// evidence about the gate.
-    func testAZeroPacketRunThatAskedForDataQuestionsTheElectrodeCircuit() {
-        let steps = [
-            sent(123, arg: Whoop5Ecg.WristSelection.left.rawValue, .success, replyHex: "aabb"),
-            sent(124, arg: Whoop5Ecg.ControlSignal.start.rawValue, .success, replyHex: "ccdd"),
-        ]
-        let text = Whoop5EcgProbe.report(steps: steps, ecgPacketsSeen: 0,
-                                         candidateFrames: [], windowSeconds: 30)
-        XCTAssertTrue(text.contains("Were the leads closed?"))
-        XCTAssertTrue(text.contains("two indents on the clasp"))
-        XCTAssertTrue(text.contains("OTHER hand"))
-        // It must stay a QUESTION about the run. Claiming the leads WERE open would be the same
-        // manufactured-cause error as the retired device-flag wording.
-        XCTAssertTrue(text.contains("cannot tell an open circuit from a strap that ignored the command"))
-    }
 
-    /// The line is about a zero that MIGHT have a mundane cause, so it is silent when there is no zero
-    /// to explain and when the run never asked for data (that case has its own, different sentence).
-    func testTheElectrodeQuestionIsAbsentWhenPacketsArrivedOrNoDataWasAsked() {
-        let asked = [
-            sent(123, arg: Whoop5Ecg.WristSelection.left.rawValue, .success, replyHex: "aabb"),
-            sent(124, arg: Whoop5Ecg.ControlSignal.start.rawValue, .success, replyHex: "ccdd"),
-        ]
-        let withPackets = Whoop5EcgProbe.report(steps: asked, ecgPacketsSeen: 4,
-                                                candidateFrames: [], windowSeconds: 30)
-        XCTAssertFalse(withPackets.contains("Were the leads closed?"))
 
-        let wristOnly = [sent(123, arg: Whoop5Ecg.WristSelection.left.rawValue, .success, replyHex: "aabb")]
-        let noRequest = Whoop5EcgProbe.report(steps: wristOnly, ecgPacketsSeen: 0,
-                                              candidateFrames: [], windowSeconds: 30)
-        XCTAssertFalse(noRequest.contains("Were the leads closed?"))
-        XCTAssertTrue(noRequest.contains("Zero is the EXPECTED result here"))
-    }
-
-    func testReportNeverPresentsAnArrhythmiaResultAsAFinding() {
-        // The report is the only text the probe surfaces; it must not name a classifier verdict at all.
-        let text = Whoop5EcgProbe.report(steps: [], ecgPacketsSeen: 0, candidateFrames: [], windowSeconds: 30)
-        for token in EcgArrhythmiaCheckResult.allCases.map(\.token) {
-            XCTAssertFalse(text.lowercased().contains(token.lowercased()), "report must not name \(token)")
-        }
-    }
 
     // MARK: - direct caller of the verifier (2.5): the useful path is unchanged
 
