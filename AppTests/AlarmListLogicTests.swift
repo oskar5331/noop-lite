@@ -153,7 +153,7 @@ final class AlarmListLogicTests: XCTestCase {
     // MARK: Draft
 
     func testDraftFromNilIsOneOffAtSeven() {
-        let draft = AlarmDraft(nil)
+        let draft = AlarmDraft(nil, now: now)
         XCTAssertEqual(draft.minutes, 420)
         XCTAssertTrue(draft.isOneOff)
         let alarm = draft.alarm(now: now, calendar: utc)
@@ -162,7 +162,7 @@ final class AlarmListLogicTests: XCTestCase {
     }
 
     func testDraftDaysMayBecomeEmpty() {
-        var draft = AlarmDraft(StrapAlarm(minutes: 1, weekdays: [2]))
+        var draft = AlarmDraft(StrapAlarm(minutes: 1, weekdays: [2]), now: now)
         draft.toggleDay(2)
         XCTAssertTrue(draft.isOneOff)
         draft.toggleDay(9)
@@ -173,7 +173,7 @@ final class AlarmListLogicTests: XCTestCase {
 
     func testDraftSkipTargetsNextRingAndKeepsHeldSkip() {
         let base = StrapAlarm(minutes: 405, weekdays: AlarmDays.all, label: " Work ")
-        var draft = AlarmDraft(base)
+        var draft = AlarmDraft(base, now: now)
         XCTAssertEqual(draft.skipTarget(now: now, calendar: utc), date(2026, 12, 19, 6, 45))
         XCTAssertNil(draft.alarm(now: now, calendar: utc).skippedOccurrence)
         draft.skipNext = true
@@ -182,7 +182,7 @@ final class AlarmListLogicTests: XCTestCase {
         XCTAssertEqual(skipped.label, "Work")
         // Editing an alarm that already has a skip keeps that exact instant.
         let held = date(2026, 12, 20, 6, 45)
-        let editing = AlarmDraft(StrapAlarm(minutes: 405, weekdays: AlarmDays.all, skippedOccurrence: held))
+        let editing = AlarmDraft(StrapAlarm(minutes: 405, weekdays: AlarmDays.all, skippedOccurrence: held), now: now)
         XCTAssertTrue(editing.skipNext)
         XCTAssertEqual(editing.alarm(now: now, calendar: utc).skippedOccurrence, held)
         XCTAssertEqual(editing.skipTarget(now: now, calendar: utc), held)
@@ -190,7 +190,7 @@ final class AlarmListLogicTests: XCTestCase {
 
     func testDraftRetimedDropsHeldSkipAndSaveEnables() {
         let held = date(2026, 12, 20, 6, 45)
-        var draft = AlarmDraft(StrapAlarm(minutes: 405, weekdays: AlarmDays.all, enabled: false, skippedOccurrence: held))
+        var draft = AlarmDraft(StrapAlarm(minutes: 405, weekdays: AlarmDays.all, enabled: false, skippedOccurrence: held), now: now)
         draft.minutes = 450
         XCTAssertTrue(draft.skipNext)
         XCTAssertEqual(draft.skipTarget(now: now, calendar: utc), date(2026, 12, 19, 7, 30))
@@ -202,7 +202,7 @@ final class AlarmListLogicTests: XCTestCase {
     }
 
     func testDraftSkipOnSwitchedOffAlarmSurvivesSave() {
-        var draft = AlarmDraft(StrapAlarm(minutes: 405, weekdays: AlarmDays.all, enabled: false))
+        var draft = AlarmDraft(StrapAlarm(minutes: 405, weekdays: AlarmDays.all, enabled: false), now: now)
         XCTAssertEqual(draft.skipTarget(now: now, calendar: utc), date(2026, 12, 19, 6, 45))
         draft.skipNext = true
         let saved = draft.savedAlarm(now: now, calendar: utc)
@@ -212,8 +212,9 @@ final class AlarmListLogicTests: XCTestCase {
 
     func testDraftPastHeldSkipIsIgnored() {
         let past = date(2026, 12, 17, 6, 45)
-        let draft = AlarmDraft(StrapAlarm(minutes: 405, weekdays: AlarmDays.all, skippedOccurrence: past))
+        let draft = AlarmDraft(StrapAlarm(minutes: 405, weekdays: AlarmDays.all, skippedOccurrence: past), now: now)
         XCTAssertEqual(draft.skipTarget(now: now, calendar: utc), date(2026, 12, 19, 6, 45))
+        XCTAssertFalse(draft.skipNext)
     }
 
     func testStandingSkipKeepsRingOfNewScheduleAndDropsOthers() {
@@ -241,7 +242,7 @@ final class AlarmListLogicTests: XCTestCase {
     }
 
     func testDraftOneOffIgnoresSkip() {
-        var draft = AlarmDraft(nil)
+        var draft = AlarmDraft(nil, now: now)
         draft.skipNext = true
         XCTAssertNil(draft.alarm(now: now, calendar: utc).skippedOccurrence)
     }

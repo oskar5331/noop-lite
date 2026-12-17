@@ -327,14 +327,16 @@ struct AlarmDraft: Equatable {
     /// A new alarm starts at 07:00, one-off, enabled.
     static let defaultMinutes = 7 * 60
 
-    init(_ alarm: StrapAlarm?) {
+    /// `now` decides whether a held skip is still ahead: a past skip starts the Skip switch off, so a
+    /// label-only edit can't skip the next ring by accident.
+    init(_ alarm: StrapAlarm?, now: Date) {
         id = alarm?.id ?? UUID()
         minutes = alarm?.minutes ?? Self.defaultMinutes
         weekdays = alarm?.weekdays ?? []
         label = alarm?.label ?? ""
         crescendo = alarm?.crescendo ?? false
         enabled = alarm?.enabled ?? true
-        skipNext = alarm?.skippedOccurrence != nil
+        skipNext = alarm?.skippedOccurrence.map { $0 > now } ?? false
         heldSkip = alarm?.skippedOccurrence
         originalMinutes = alarm?.minutes
         originalWeekdays = alarm?.weekdays

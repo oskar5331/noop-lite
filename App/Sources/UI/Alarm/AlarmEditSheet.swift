@@ -18,7 +18,9 @@ struct AlarmEditSheet: View {
     init(alarm: StrapAlarm?, onDelete: @escaping (StrapAlarm) -> Void) {
         self.alarm = alarm
         self.onDelete = onDelete
-        _draft = State(initialValue: AlarmDraft(alarm))
+        let opened = Date()
+        _openedAt = State(initialValue: opened)
+        _draft = State(initialValue: AlarmDraft(alarm, now: opened))
     }
 
     var body: some View {
