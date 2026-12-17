@@ -13,6 +13,7 @@ struct NoopLiteApp: App {
     static let liveExitDelay: TimeInterval = 3
 
     init() {
+        AlarmKitBackend.install()
         let model = AppModel()
         _model = StateObject(wrappedValue: model)
         // iOS only delivers a BGAppRefreshTask whose handler was registered before launch finished.
@@ -30,9 +31,8 @@ struct NoopLiteApp: App {
             switch phase {
             case .active:
                 model.debugLogger?.record(.state, "app active")
-                // Upstream: re-arm the single-instant firmware alarm and pull a fresh sync on open
-                // (BackfillPolicy floors the foreground trigger, so rapid re-opens are a no-op).
-                if model.alarmEnabled { model.applySmartAlarm() }
+                // Pull a fresh sync on open (BackfillPolicy floors the foreground trigger, so rapid re-opens
+                // are a no-op); `enterLiveMode` refreshes the alarm list.
                 cancelPendingLiveExit()
                 model.backgroundSync.appBecameActive()
                 model.enterLiveMode()

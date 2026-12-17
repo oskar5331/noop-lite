@@ -7,14 +7,15 @@ A small, offline iPhone companion (iOS 17+) for a **WHOOP 5.0** strap, derived f
 [ryanbr/noop](https://github.com/ryanbr/noop). Other straps, brands and platforms are out of scope.
 
 MVP only: pair + auto-reconnect, background history sync, live HR, battery and wear state, silent
-haptic alarm, local SQLite storage, CSV/JSON export, one simple daily view (resting HR, nightly
+haptic alarms (a list, with an optional phone backup ring via AlarmKit, per the scoped exception), local SQLite storage, CSV/JSON export, one simple daily view (resting HR, nightly
 HRV RMSSD, sleep duration).
 
 Out of scope, even if upstream has it: any server, account, telemetry, crash reporting or network
 call; recovery/strain scoring models, AI coach, journals, imports, HealthKit, widgets, watch app,
 Live Activities, i18n, design systems, parity harnesses. When in doubt, leave it out.
 Scoped exception: a Live Activity is allowed only while a workout records (WidgetKit extension
-`NoopLiteWidgets`, `App/Widgets`), showing activity, bpm and elapsed time; no other widgets.
+`NoopLiteWidgets`, `App/Widgets`), showing activity, bpm and elapsed time, and AlarmKit alarms are allowed
+only as the phone backup for strap alarms (`AlarmMirror`, `AlarmKitScheduler`); no other widgets or uses.
 
 One exception for experiments: the **Strap test** screen (Settings → Experiments, off by default;
 `App/Sources/App/StrapProbe.swift`, `UI/StrapTestView.swift`). It exists to confirm on a real strap
@@ -55,7 +56,8 @@ and the more it must be covered by a `swift test` that needs no app, strap or Co
   stream into CRC-checked frames (`FrameCheck`, `FrameRejectReason`); `Schema` loads packet layouts
   from `Resources/whoop_protocol.json` via `Bundle.module`; `Interpreter` turns frames into
   `ParsedFrame`; `Streams`/`HistoricalStreams` produce typed samples (`HRSample`, `RRInterval`,
-  `BatterySample`, …). `DeviceFamily` and `Whoop5*` files hold WHOOP 5.0 ("puffin") specifics.
+  `BatterySample`, …). `DeviceFamily` and `Whoop5*` files hold WHOOP 5.0 ("puffin") specifics. `AlarmPlanner` plans the
+  alarm list into the strap's slots.
   Never import CoreBluetooth/UIKit here.
 - `Packages/WhoopStore` — GRDB (pinned exact 6.29.3) over SQLite. `WhoopStore` is an `actor`;
   `Database.swift` holds the ordered migration list (append only, never edit a shipped migration);
@@ -73,9 +75,11 @@ and the more it must be covered by a `swift test` that needs no app, strap or Co
     attaches a transport and feeds notifications through `BLEManager.ingestNotification`.
   - `Collect/` — `Collector` (live samples → store) and `Backfiller` (HISTORY_START/END/COMPLETE
     state machine: persist decoded rows, then set the `strap_trim` cursor, then ack).
+  - Alarms: `App/AppModel+Alarms`, `AlarmRefresh`, `AlarmBook`, `Reminders`, `AlarmMirror` (phone backup ring)
+    and `AlarmListLogic` (pure screen logic) in `App/`; screens in `UI/Alarm/`.
   - `Data/` — `Repository` (per-night reads + CSV/JSON export), `NightMetrics` (pure sleep / resting
     HR / RMSSD math), `DeviceRegistry`.
-  - `App/` — `AppModel` (owns LiveState, BLEManager, Repository; strap model and alarm settings) and
+  - `App/` — `AppModel` (owns LiveState, BLEManager, Repository; strap model and the alarm list) and
     the `@main` app. `UI/` — the "Glance" design: three horizontally paged screens (Now, Night,
     Alarm) with page dots in `RootView`; Settings is a sheet behind the gear, Live (HR graph, HRV,
     motion) a sheet behind the pulse button on Now. Look and feel come from the "noop-lite CVI" design

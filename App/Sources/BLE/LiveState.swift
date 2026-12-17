@@ -309,7 +309,13 @@ public final class LiveState: ObservableObject {
 
     /// Stamp the last-frame instant (#987). One plain Int write per routed frame; called by FrameRouter
     /// after the CRC guard so bad bytes never count as liveness.
-    public func noteFrameRouted(now: Int = Int(Date().timeIntervalSince1970)) { lastFrameAtUnix = now }
+    public func noteFrameRouted(now: Int = Int(Date().timeIntervalSince1970)) {
+        lastFrameAtUnix = now
+        onFrameRouted?()
+    }
+
+    /// noop-lite: called per routed frame (unpublished, so no render churn) to clock a running workout.
+    public var onFrameRouted: (() -> Void)?
 
 
 
@@ -441,6 +447,9 @@ public final class LiveState: ObservableObject {
     /// Fired (live only) when the strap reports it executed its firmware alarm
     /// (STRAP_DRIVEN_ALARM_EXECUTED). Wired by AppModel to re-arm the next day's alarm.
     public var onSmartAlarmFired: (() -> Void)?
+    /// Fired when a strap console line says an alarm slot triggered (also on lines replayed by a sync, so it
+    /// covers alarms that rang while the phone was away). Wired by AppModel to refill the strap's slots.
+    public var onStrapAlarmTriggered: ((UInt8) -> Void)?
 
     /// True when the stuck-strap watchdog finds the strap has newer records than us but our frontier
     /// won't advance (likely needs a manual reboot; ~never after high-freq-sync removal). Banner-only.

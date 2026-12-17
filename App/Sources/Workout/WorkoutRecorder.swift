@@ -12,7 +12,7 @@ final class WorkoutRecorder: ObservableObject {
     /// x8 buzz left a WHOOP 5.0 buzzing continuously and the 5/MG has no confirmed stop command.
     static let startBuzzPulses = 1
     static let endBuzzPulses = 2
-    static let restEndBuzzPulses = 3
+    static let restEndBuzzPulses = RestCueSchedule.finalPulses
 
     /// More than any realistic workout stores at 1 Hz (10 h = 36 000), so the facts see every sample.
     static let factsSampleLimit = 100_000
@@ -43,6 +43,8 @@ final class WorkoutRecorder: ObservableObject {
     private let log: (String) -> Void
     /// Set while a start is awaiting the store, so a double tap on Start cannot open two workouts.
     private var starting = false
+    /// The HR re-count owed after the End sync (nil when none is waiting).
+    private var pendingRecount: PostSyncRecount?
 
     init(store: WhoopStore?, defaults: UserDefaults, deviceId: @escaping () -> String, appVersion: String? = nil,
          setRealtime: @escaping (Bool) -> Void, buzz: @escaping (Int) -> Void,
@@ -124,24 +126,30 @@ final class WorkoutRecorder: ObservableObject {
 
     // MARK: - Live tick
 
-    /// Call on every live HR sample and from the screen's 1 s timer (bpm nil).
+    /// Call on every live HR sample, on strap frames and from the app's 0.25 s timer (bpm nil), so rest cues
+    /// land on time even when HR samples have gaps.
     func tick(now: Date, bpm: Int?) {
         if let bpm {
             currentBpm = bpm
             if active != nil { maxBpm = max(maxBpm ?? bpm, bpm) }
         }
+        expirePendingRecount(now: now)
         guard var state = active else { return }
-        restRemaining = state.restTimer.remaining(now: now)
-        if state.restTimer.consumeDue(now: now) {
+        let remaining = Self.wholeSeconds(state.restTimer.remaining(now: now))
+        if restRemaining != remaining { restRemaining = remaining }   // publishes once a second at most
+        if let cue = state.restTimer.nextCue(now: now) {
             update(state, now: now)
-            buzz(Self.cappedPulses(Self.restEndBuzzPulses))
-            log("Workout: rest timer done, buzz x\(Self.cappedPulses(Self.restEndBuzzPulses))")
+            let pulses = Self.cappedPulses(cue.pulses)
+            buzz(pulses)
+            log("Workout: rest cue \(cue.remainingSeconds) s, buzz x\(pulses)")
         }
     }
 
     // MARK: - End
 
-    func end(now: Date) async {
+    /// `syncInProgress`: a history sync was already running when End was pressed. It may have started
+    /// before the workout's last samples were on the strap, so the re-count waits for the next one.
+    func end(now: Date, syncInProgress: Bool = false) async {
         guard let state = active, let store else { return }
         let endedAt = Self.seconds(now)
         do {
@@ -155,19 +163,48 @@ final class WorkoutRecorder: ObservableObject {
         ActiveWorkoutState.clear(from: defaults)
         active = nil
         restRemaining = nil
+        pendingRecount = PostSyncRecount(workoutId: state.workoutId, startedAt: Self.seconds(state.startedAt),
+                                         endedAt: endedAt, requestedAt: now,
+                                         requiredCompletions: PostSyncRecount.completions(syncInProgress: syncInProgress))
         requestSync()
         log("Workout: end #\(state.workoutId), \(markCount) marks")
-        await logFacts(for: state, endedAt: endedAt, store: store)
+        if let facts = await facts(from: Self.seconds(state.startedAt), to: endedAt, store: store) {
+            log(facts.logLine)
+        }
     }
 
-    private func logFacts(for state: ActiveWorkoutState, endedAt: Int, store: WhoopStore) async {
+    private func facts(from start: Int, to end: Int, store: WhoopStore) async -> WorkoutFacts? {
         do {
-            let samples = try await store.hrSamples(deviceId: deviceId(), from: Self.seconds(state.startedAt),
-                                                    to: endedAt, limit: Self.factsSampleLimit)
-            log(WorkoutFacts.compute(samples).logLine)
+            let samples = try await store.hrSamples(deviceId: deviceId(), from: start, to: end,
+                                                    limit: Self.factsSampleLimit)
+            return WorkoutFacts.compute(samples)
         } catch {
             log("Workout: HR facts unavailable: \(error)")
+            return nil
         }
+    }
+
+    // MARK: - Re-count after the End sync
+
+    /// A history sync finished. The first one after End (the second when one was already running at End) has delivered the strap's stored HR for the workout,
+    /// which the facts logged at End could not see: re-read and log them once.
+    func historySyncCompleted(now: Date) async {
+        expirePendingRecount(now: now)
+        guard var pending = pendingRecount, let store else { return }
+        guard pending.recordCompletion() else {
+            pendingRecount = pending
+            return
+        }
+        pendingRecount = nil
+        if let facts = await facts(from: pending.startedAt, to: pending.endedAt, store: store) {
+            log("Workout: #\(pending.workoutId) after sync: \(facts.summary)")
+        }
+    }
+
+    private func expirePendingRecount(now: Date) {
+        guard let pending = pendingRecount, pending.isExpired(now: now) else { return }
+        pendingRecount = nil
+        log("Workout: #\(pending.workoutId) after-sync re-count timed out, no sync completed in \(Int(PostSyncRecount.timeoutSeconds)) s")
     }
 
     // MARK: - Resume
@@ -220,9 +257,12 @@ final class WorkoutRecorder: ObservableObject {
     /// Publishes `state` and persists it for resume.
     private func update(_ state: ActiveWorkoutState, now: Date) {
         active = state
-        restRemaining = state.restTimer.remaining(now: now)
+        restRemaining = Self.wholeSeconds(state.restTimer.remaining(now: now))
         state.store(in: defaults)
     }
+
+    /// Rounded up, so the countdown shows 1 until it ends and the view redraws once a second, not per tick.
+    private static func wholeSeconds(_ remaining: TimeInterval?) -> TimeInterval? { remaining.map { $0.rounded(.up) } }
 
     private static func seconds(_ date: Date) -> Int { Int(date.timeIntervalSince1970) }
     private static func milliseconds(_ date: Date) -> Int64 { Int64(date.timeIntervalSince1970 * 1_000) }

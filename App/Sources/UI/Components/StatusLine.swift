@@ -12,11 +12,18 @@ struct StatusDot: View {
 }
 
 /// Top line of a main page: status on the left in callout ink-muted, the Settings gear (a 44 pt round
-/// button on surface) on the right.
+/// button on surface) on the right, with an optional + (Alarm) before it.
 struct StatusLine<Leading: View>: View {
     @Environment(\.theme) private var theme
     let onSettings: () -> Void
-    @ViewBuilder let leading: Leading
+    let onAdd: (() -> Void)?
+    let leading: Leading
+
+    init(onSettings: @escaping () -> Void, onAdd: (() -> Void)? = nil, @ViewBuilder leading: () -> Leading) {
+        self.onSettings = onSettings
+        self.onAdd = onAdd
+        self.leading = leading()
+    }
 
     var body: some View {
         HStack {
@@ -26,6 +33,9 @@ struct StatusLine<Leading: View>: View {
                 .lineLimit(1)
                 .accessibilityElement(children: .combine)
             Spacer(minLength: ThemeSpace.s2)
+            if let onAdd {
+                IconButton(systemImage: "plus", label: "Add alarm", tint: theme.accent, action: onAdd)
+            }
             IconButton(systemImage: "gearshape", label: "Settings", action: onSettings)
         }
         .padding(.leading, ThemeSpace.s5)
