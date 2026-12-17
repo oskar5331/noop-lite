@@ -28,7 +28,7 @@ final class AlarmRefreshTests: XCTestCase {
     }
 
     func testHeldAlarmAboutToRingBlocksWithRetryAfterTheGuard() {
-        let held = slot(1, in: 60)
+        let held = slot(1, in: 20)  // inside the 30 s pre-ring guard
         let decision = decide(plan: [slot(1, in: 7200)], loaded: [held])
         let expected = held.occurrence.fireAt.addingTimeInterval(AlarmPlanner.rewriteGuardAfterSeconds
             + AlarmRefreshDecision.retryMarginSeconds)
@@ -93,7 +93,7 @@ final class AlarmRefreshTests: XCTestCase {
         let forced = AlarmRefreshDecision.decide(slotTestActive: false, plan: AlarmSlotPlan(slots: [s]), loaded: loaded,
                                                  channelReady: true, forceRewrite: true, now: now)
         XCTAssertEqual(forced, .write(AlarmSlotPlan(slots: [s])))
-        let soon = slot(1, in: 60)
+        let soon = slot(1, in: 20)
         let blocked = AlarmRefreshDecision.decide(slotTestActive: false, plan: AlarmSlotPlan(slots: [soon]),
                                                   loaded: LoadedAlarms(slots: [soon], writtenAt: now),
                                                   channelReady: true, forceRewrite: true, now: now)
