@@ -42,7 +42,7 @@ struct AlarmListSection: View {
     }
 
     @ViewBuilder private func swipeButtons(_ alarm: StrapAlarm) -> some View {
-        ForEach(AlarmSwipe.actions(for: alarm), id: \.self) { action in
+        ForEach(AlarmSwipe.actions(for: alarm, now: now), id: \.self) { action in
             switch action {
             case .skipNext:
                 Button { onSkip(alarm) } label: { Label("Skip next", systemImage: "forward.end") }

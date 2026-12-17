@@ -22,7 +22,7 @@ struct AlarmsNotSetCard: View {
                 }
                 Spacer(minLength: 0)
             }
-            Button(reason.opensSettings ? "Open Settings" : "Reconnect", action: onReconnect)
+            Button(reason.actionTitle, action: onReconnect)
                 .buttonStyle(.secondary)
         }
         .padding(ThemeSpace.s4)
@@ -30,9 +30,9 @@ struct AlarmsNotSetCard: View {
         .accessibilityElement(children: .contain)
     }
 
-    /// Reconnect scans for the strap; a Bluetooth problem is fixed in iOS Settings instead.
-    static func open(settingsFor reason: AlarmNotSetReason, scan: () -> Void) {
-        guard reason.opensSettings else { return scan() }
+    /// Reconnect scans for the strap, Retry rewrites the list; a Bluetooth problem is fixed in iOS Settings.
+    static func perform(_ reason: AlarmNotSetReason, scan: () -> Void, retry: () -> Void) {
+        guard reason.opensSettings else { return reason == .notWrittenYet ? retry() : scan() }
         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
     }
 }

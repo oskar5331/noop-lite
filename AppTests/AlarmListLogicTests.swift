@@ -62,21 +62,37 @@ final class AlarmListLogicTests: XCTestCase {
 
     func testConfirmTitlesAndToasts() {
         let alarm = StrapAlarm(minutes: 405, weekdays: AlarmDays.all)
-        XCTAssertEqual(AlarmConfirm.skip(alarm.id).title(alarm: alarm, now: now, calendar: utc), "Skip 06:45 tomorrow?")
-        XCTAssertEqual(AlarmConfirm.turnOff(alarm.id).title(alarm: alarm, now: now, calendar: utc), "Turn off 06:45 alarm?")
+        XCTAssertEqual(AlarmConfirm.skip([alarm.id]).title(alarm: alarm, now: now, calendar: utc), "Skip 06:45 tomorrow?")
+        XCTAssertEqual(AlarmConfirm.turnOff([alarm.id]).title(alarm: alarm, now: now, calendar: utc), "Turn off 06:45 alarm?")
         XCTAssertEqual(AlarmListText.skippedToast(minutes: 405, fire: date(2026, 12, 21, 6, 45), now: now, calendar: utc),
                        "Skipped 06:45 Monday")
         XCTAssertEqual(AlarmListText.turnedOffToast(minutes: 405), "06:45 alarm off")
         XCTAssertEqual(AlarmListText.deletedToast(minutes: 405), "06:45 alarm deleted")
         let none = StrapAlarm(minutes: 405, weekdays: [2], enabled: false)
-        XCTAssertEqual(AlarmConfirm.skip(none.id).title(alarm: none, now: now, calendar: utc), "Skip 06:45?")
+        XCTAssertEqual(AlarmConfirm.skip([none.id]).title(alarm: none, now: now, calendar: utc), "Skip 06:45?")
     }
 
     func testSwipeActions() {
-        XCTAssertEqual(AlarmSwipe.actions(for: StrapAlarm(minutes: 1)), [.delete])
-        XCTAssertEqual(AlarmSwipe.actions(for: StrapAlarm(minutes: 1, weekdays: [2])), [.skipNext, .delete])
+        XCTAssertEqual(AlarmSwipe.actions(for: StrapAlarm(minutes: 1), now: now), [.delete])
+        XCTAssertEqual(AlarmSwipe.actions(for: StrapAlarm(minutes: 1, weekdays: [2]), now: now), [.skipNext, .delete])
         let skipped = StrapAlarm(minutes: 1, weekdays: [2], skippedOccurrence: date(2026, 12, 21, 0, 1))
-        XCTAssertEqual(AlarmSwipe.actions(for: skipped), [.undoSkip, .delete])
+        XCTAssertEqual(AlarmSwipe.actions(for: skipped, now: now), [.undoSkip, .delete])
+        let staleSkip = StrapAlarm(minutes: 1, weekdays: [2], skippedOccurrence: date(2026, 12, 14, 0, 1))
+        XCTAssertEqual(AlarmSwipe.actions(for: staleSkip, now: now), [.skipNext, .delete])
+        let disabled = StrapAlarm(minutes: 1, weekdays: [2], enabled: false)
+        XCTAssertEqual(AlarmSwipe.actions(for: disabled, now: now), [.delete])
+    }
+
+    func testUndoRestoresOnlyTouchedAlarms() {
+        let a = StrapAlarm(minutes: 100, weekdays: [2]), b = StrapAlarm(minutes: 200, weekdays: [3])
+        var edited = a
+        edited.skippedOccurrence = date(2026, 12, 21, 0, 1)
+        var other = b
+        other.label = "Changed meanwhile"
+        XCTAssertEqual(AlarmUndo.apply([a], deletedIndex: nil, to: [edited, other]), [a, other])
+        let c = StrapAlarm(minutes: 300)
+        XCTAssertEqual(AlarmUndo.apply([c], deletedIndex: 1, to: [a, b]), [a, c, b])
+        XCTAssertEqual(AlarmUndo.apply([c], deletedIndex: 9, to: [a]), [a, c])
     }
 
     func testSkippedRingOnlyWhileAhead() {
@@ -98,11 +114,14 @@ final class AlarmListLogicTests: XCTestCase {
     // MARK: Not set
 
     func testNotSetReason() {
-        XCTAssertEqual(AlarmNotSetReason.choose(lastSyncError: nil), .strapNotConnected)
-        XCTAssertEqual(AlarmNotSetReason.choose(lastSyncError: "Sync interrupted"), .strapNotConnected)
-        XCTAssertEqual(AlarmNotSetReason.choose(lastSyncError: "Bluetooth is off. Turn it on to connect to your strap."),
+        XCTAssertEqual(AlarmNotSetReason.choose(lastSyncError: nil, connected: false), .strapNotConnected)
+        XCTAssertEqual(AlarmNotSetReason.choose(lastSyncError: nil, connected: true), .notWrittenYet)
+        XCTAssertEqual(AlarmNotSetReason.notWrittenYet.actionTitle, "Retry")
+        XCTAssertFalse(AlarmNotSetReason.notWrittenYet.opensSettings)
+        XCTAssertEqual(AlarmNotSetReason.choose(lastSyncError: "Sync interrupted", connected: false), .strapNotConnected)
+        XCTAssertEqual(AlarmNotSetReason.choose(lastSyncError: "Bluetooth is off. Turn it on to connect to your strap.", connected: false),
                        .bluetoothOff)
-        XCTAssertEqual(AlarmNotSetReason.choose(lastSyncError: "noop-lite isn't allowed to use Bluetooth. Open iPhone Settings"),
+        XCTAssertEqual(AlarmNotSetReason.choose(lastSyncError: "noop-lite isn't allowed to use Bluetooth. Open iPhone Settings", connected: false),
                        .bluetoothNotAllowed)
         XCTAssertFalse(AlarmNotSetReason.strapNotConnected.opensSettings)
         XCTAssertTrue(AlarmNotSetReason.bluetoothOff.opensSettings)
@@ -167,6 +186,19 @@ final class AlarmListLogicTests: XCTestCase {
         XCTAssertTrue(editing.skipNext)
         XCTAssertEqual(editing.alarm(now: now, calendar: utc).skippedOccurrence, held)
         XCTAssertEqual(editing.skipTarget(now: now, calendar: utc), held)
+    }
+
+    func testDraftRetimedDropsHeldSkipAndSaveEnables() {
+        let held = date(2026, 12, 20, 6, 45)
+        var draft = AlarmDraft(StrapAlarm(minutes: 405, weekdays: AlarmDays.all, enabled: false, skippedOccurrence: held))
+        draft.minutes = 450
+        XCTAssertTrue(draft.skipNext)
+        XCTAssertEqual(draft.skipTarget(now: now, calendar: utc), date(2026, 12, 19, 7, 30))
+        let saved = draft.savedAlarm(now: now, calendar: utc)
+        XCTAssertEqual(saved.skippedOccurrence, date(2026, 12, 19, 7, 30))
+        XCTAssertTrue(saved.enabled)
+        draft.minutes = 405
+        XCTAssertEqual(draft.skipTarget(now: now, calendar: utc), held)
     }
 
     func testDraftOneOffIgnoresSkip() {

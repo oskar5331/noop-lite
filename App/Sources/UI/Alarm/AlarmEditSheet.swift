@@ -77,7 +77,7 @@ struct AlarmEditSheet: View {
         } header: {
             GroupHeader("Repeat")
         } footer: {
-            GroupFooter(draft.isOneOff ? "No day selected: rings once." : "Rings on the selected days.")
+            if draft.isOneOff { GroupFooter("No day selected: rings once.") }
         }
         .groupedRows()
     }
@@ -108,8 +108,6 @@ struct AlarmEditSheet: View {
             Toggle(isOn: $draft.crescendo) { Text("Crescendo") }
         } header: {
             GroupHeader("Buzz")
-        } footer: {
-            if !canBuzz { GroupFooter("Connect the strap to test the buzz.") }
         }
         .groupedRows()
     }
@@ -127,7 +125,7 @@ struct AlarmEditSheet: View {
     }
 
     private func save() {
-        let built = draft.alarm(now: openedAt, calendar: calendar)
+        let built = draft.savedAlarm(now: openedAt, calendar: calendar)
         if alarm == nil { model.addAlarm(built) } else { model.updateAlarm(built) }
         dismiss()
     }

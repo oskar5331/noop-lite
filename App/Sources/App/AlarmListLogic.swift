@@ -49,11 +49,7 @@ enum AlarmListText {
         return calendar.dateComponents([.day], from: start, to: end).day ?? 0
     }
 
-    /// Hero day line plus countdown: "Tomorrow", "in 9 h 12 min".
-    static func heroDay(fire: Date, now: Date, calendar: Calendar) -> String {
-        dayWord(of: fire, now: now, calendar: calendar)
-    }
-
+    /// Hero countdown line: "in 9 h 12 min".
     static func heroCountdown(fire: Date, now: Date) -> String {
         AlarmText.countdown(from: now, to: fire)
     }
@@ -135,20 +131,22 @@ enum AlarmListText {
 // MARK: - Confirm and swipe
 
 /// What the bottom confirmation sheet is about.
+/// It carries every alarm of the occurrence it was opened for (the hero merges alarms that ring together).
+/// `.skip` skips the repeating ones and turns off the one-offs; `.turnOff` turns them all off.
 enum AlarmConfirm: Equatable, Identifiable {
-    case skip(UUID)
-    case turnOff(UUID)
+    case skip([UUID])
+    case turnOff([UUID])
 
     var id: String {
         switch self {
-        case .skip(let id): return "skip-\(id.uuidString)"
-        case .turnOff(let id): return "off-\(id.uuidString)"
+        case .skip(let ids): return "skip-" + ids.map(\.uuidString).joined(separator: ",")
+        case .turnOff(let ids): return "off-" + ids.map(\.uuidString).joined(separator: ",")
         }
     }
 
-    var alarmId: UUID {
+    var alarmIds: [UUID] {
         switch self {
-        case .skip(let id), .turnOff(let id): return id
+        case .skip(let ids), .turnOff(let ids): return ids
         }
     }
 
@@ -178,10 +176,11 @@ enum AlarmSwipeAction: Equatable {
 }
 
 enum AlarmSwipe {
-    /// Trailing swipe actions: a one-off can only be deleted; a skipped alarm offers Undo skip.
-    static func actions(for alarm: StrapAlarm) -> [AlarmSwipeAction] {
-        if alarm.isOneOff { return [.delete] }
-        return [alarm.skippedOccurrence == nil ? .skipNext : .undoSkip, .delete]
+    /// Trailing swipe actions: a one-off or a disabled alarm can only be deleted; Undo skip shows only while the
+    /// skipped ring is still ahead.
+    static func actions(for alarm: StrapAlarm, now: Date) -> [AlarmSwipeAction] {
+        if alarm.isOneOff || !alarm.enabled { return [.delete] }
+        return [skippedRing(of: alarm, now: now) == nil ? .skipNext : .undoSkip, .delete]
     }
 
     /// The pill and amber switch show only while the skipped ring is still ahead.
@@ -191,23 +190,51 @@ enum AlarmSwipe {
     }
 }
 
-/// The undo toast: its text and the list to restore.
+/// The undo toast: its text and what to put back. Only the alarms the action touched are restored, so edits
+/// made meanwhile to other alarms survive the undo.
 struct AlarmToastContent: Equatable, Identifiable {
     let id = UUID()
     let text: String
+    /// Old values of the alarms the action changed (or the deleted alarm).
     let previous: [StrapAlarm]
+    /// Where a deleted alarm sat in the list; nil for a skip or turn-off.
+    let deletedIndex: Int?
+
+    init(text: String, previous: [StrapAlarm], deletedIndex: Int? = nil) {
+        self.text = text
+        self.previous = previous
+        self.deletedIndex = deletedIndex
+    }
+}
+
+enum AlarmUndo {
+    /// Puts `previous` back by id: an alarm still in the list gets its old value, a missing one (deleted) is
+    /// reinserted at `deletedIndex`, clamped to the list.
+    static func apply(_ previous: [StrapAlarm], deletedIndex: Int?, to alarms: [StrapAlarm]) -> [StrapAlarm] {
+        var result = alarms
+        for old in previous {
+            if let index = result.firstIndex(where: { $0.id == old.id }) {
+                result[index] = old
+            } else {
+                result.insert(old, at: min(max(deletedIndex ?? result.count, 0), result.count))
+            }
+        }
+        return result
+    }
 }
 
 // MARK: - Alarms not set
 
 enum AlarmNotSetReason: Equatable {
-    case strapNotConnected, bluetoothOff, bluetoothNotAllowed
+    case strapNotConnected, bluetoothOff, bluetoothNotAllowed, notWrittenYet
 
     private static let offMarker = "Bluetooth is off"
     private static let deniedMarker = "allowed to use Bluetooth"
 
     /// BLEManager reports the radio state only as a `lastSyncError` message, so the reason is read from it.
-    static func choose(lastSyncError: String?) -> AlarmNotSetReason {
+    /// A connected strap that still lacks the list was not written to yet: retrying is the only useful action.
+    static func choose(lastSyncError: String?, connected: Bool) -> AlarmNotSetReason {
+        if connected { return .notWrittenYet }
         guard let message = lastSyncError else { return .strapNotConnected }
         if message.contains(deniedMarker) { return .bluetoothNotAllowed }
         if message.contains(offMarker) { return .bluetoothOff }
@@ -219,11 +246,21 @@ enum AlarmNotSetReason: Equatable {
         case .strapNotConnected: return "Strap not connected"
         case .bluetoothOff: return "Bluetooth is off"
         case .bluetoothNotAllowed: return "Bluetooth not allowed"
+        case .notWrittenYet: return "Not written to the strap yet"
         }
     }
 
     /// Reconnect cannot help; iOS Settings can.
-    var opensSettings: Bool { self != .strapNotConnected }
+    var opensSettings: Bool { self == .bluetoothOff || self == .bluetoothNotAllowed }
+
+    /// The card's button.
+    var actionTitle: String {
+        switch self {
+        case .notWrittenYet: return "Retry"
+        case .strapNotConnected: return "Reconnect"
+        case .bluetoothOff, .bluetoothNotAllowed: return "Open Settings"
+        }
+    }
 }
 
 // MARK: - Hero transition
@@ -252,6 +289,8 @@ struct AlarmDraft: Equatable {
     var enabled: Bool
     var skipNext: Bool
     private let heldSkip: Date?
+    private let originalMinutes: Int?
+    private let originalWeekdays: Set<Int>?
 
     /// A new alarm starts at 07:00, one-off, enabled.
     static let defaultMinutes = 7 * 60
@@ -265,6 +304,13 @@ struct AlarmDraft: Equatable {
         enabled = alarm?.enabled ?? true
         skipNext = alarm?.skippedOccurrence != nil
         heldSkip = alarm?.skippedOccurrence
+        originalMinutes = alarm?.minutes
+        originalWeekdays = alarm?.weekdays
+    }
+
+    /// The held skip names one instant, so it only stands while the time and days are the original ones.
+    private var validHeldSkip: Date? {
+        minutes == originalMinutes && weekdays == originalWeekdays ? heldSkip : nil
     }
 
     var isOneOff: Bool { weekdays.isEmpty }
@@ -275,9 +321,10 @@ struct AlarmDraft: Equatable {
         if weekdays.contains(day) { weekdays.remove(day) } else { weekdays.insert(day) }
     }
 
-    /// The ring the Skip switch refers to: the held skip, else the next ring of this draft.
+    /// The ring the Skip switch refers to: the held skip while time and days are unchanged, else the next ring
+    /// of this draft.
     func skipTarget(now: Date, calendar: Calendar) -> Date? {
-        if let heldSkip { return heldSkip }
+        if let held = validHeldSkip { return held }
         return AlarmPlanner.nextOccurrence(of: alarm(now: now, calendar: calendar, skip: false), after: now,
                                            calendar: calendar)
     }
@@ -286,12 +333,19 @@ struct AlarmDraft: Equatable {
         alarm(now: now, calendar: calendar, skip: skipNext && !isOneOff)
     }
 
+    /// What Save stores: like iOS Clock, saving switches the alarm on.
+    func savedAlarm(now: Date, calendar: Calendar) -> StrapAlarm {
+        var saved = alarm(now: now, calendar: calendar)
+        saved.enabled = true
+        return saved
+    }
+
     private func alarm(now: Date, calendar: Calendar, skip: Bool) -> StrapAlarm {
         var alarm = StrapAlarm(id: id, minutes: minutes, weekdays: weekdays,
                                label: label.trimmingCharacters(in: .whitespaces), enabled: enabled,
                                skippedOccurrence: nil, crescendo: crescendo)
         guard skip else { return alarm }
-        alarm.skippedOccurrence = heldSkip ?? AlarmPlanner.nextOccurrence(of: alarm, after: now, calendar: calendar)
+        alarm.skippedOccurrence = validHeldSkip ?? AlarmPlanner.nextOccurrence(of: alarm, after: now, calendar: calendar)
         return alarm
     }
 

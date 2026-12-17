@@ -7,7 +7,7 @@ A small, offline iPhone companion (iOS 17+) for a **WHOOP 5.0** strap, derived f
 [ryanbr/noop](https://github.com/ryanbr/noop). Other straps, brands and platforms are out of scope.
 
 MVP only: pair + auto-reconnect, background history sync, live HR, battery and wear state, silent
-haptic alarm, local SQLite storage, CSV/JSON export, one simple daily view (resting HR, nightly
+haptic alarms (a list, with an optional phone backup ring via AlarmKit, per the scoped exception), local SQLite storage, CSV/JSON export, one simple daily view (resting HR, nightly
 HRV RMSSD, sleep duration).
 
 Out of scope, even if upstream has it: any server, account, telemetry, crash reporting or network
@@ -51,7 +51,8 @@ and the more it must be covered by a `swift test` that needs no app, strap or Co
   stream into CRC-checked frames (`FrameCheck`, `FrameRejectReason`); `Schema` loads packet layouts
   from `Resources/whoop_protocol.json` via `Bundle.module`; `Interpreter` turns frames into
   `ParsedFrame`; `Streams`/`HistoricalStreams` produce typed samples (`HRSample`, `RRInterval`,
-  `BatterySample`, …). `DeviceFamily` and `Whoop5*` files hold WHOOP 5.0 ("puffin") specifics.
+  `BatterySample`, …). `DeviceFamily` and `Whoop5*` files hold WHOOP 5.0 ("puffin") specifics. `AlarmPlanner` plans the
+  alarm list into the strap's slots.
   Never import CoreBluetooth/UIKit here.
 - `Packages/WhoopStore` — GRDB (pinned exact 6.29.3) over SQLite. `WhoopStore` is an `actor`;
   `Database.swift` holds the ordered migration list (append only, never edit a shipped migration);
@@ -69,6 +70,8 @@ and the more it must be covered by a `swift test` that needs no app, strap or Co
     attaches a transport and feeds notifications through `BLEManager.ingestNotification`.
   - `Collect/` — `Collector` (live samples → store) and `Backfiller` (HISTORY_START/END/COMPLETE
     state machine: persist decoded rows, then set the `strap_trim` cursor, then ack).
+  - Alarms: `App/AppModel+Alarms`, `AlarmRefresh`, `AlarmBook`, `Reminders`, `AlarmMirror` (phone backup ring)
+    and `AlarmListLogic` (pure screen logic) in `App/`; screens in `UI/Alarm/`.
   - `Data/` — `Repository` (per-night reads + CSV/JSON export), `NightMetrics` (pure sleep / resting
     HR / RMSSD math), `DeviceRegistry`.
   - `App/` — `AppModel` (owns LiveState, BLEManager, Repository; strap model and the alarm list) and

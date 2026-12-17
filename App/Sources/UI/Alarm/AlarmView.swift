@@ -8,6 +8,8 @@ struct AlarmView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var live: LiveState
     let onSettings: () -> Void
+    /// True while the edit sheet or confirm dialog is up, so the ring cover waits for it to close.
+    @Binding var editorOpen: Bool
 
     enum EditTarget: Identifiable {
         case new
@@ -39,6 +41,11 @@ struct AlarmView: View {
         .sheet(item: $editing) { target in
             AlarmEditSheet(alarm: target.alarm, onDelete: { delete($0) }).themed()
         }
+        .onChange(of: editing != nil || confirm != nil) { _, open in editorOpen = open }
+        .onChange(of: model.ringing != nil) { _, ringing in
+            // A cover cannot present over a sheet or dialog, so the ring closes them.
+            if ringing { editing = nil; confirm = nil }
+        }
     }
 
     private func page(now: Date) -> some View {
@@ -54,7 +61,7 @@ struct AlarmView: View {
                     top(next: next, notSet: notSet, now: now, proxy: proxy)
                     AlarmListSection(alarms: model.alarms, now: now, calendar: calendar, highlighted: highlighted,
                                      onEdit: { editing = .existing($0) }, onToggle: setEnabled(_:_:),
-                                     onSkip: { confirm = .skip($0.id) }, onUndoSkip: { model.undoSkip(id: $0.id) },
+                                     onSkip: { confirm = .skip([$0.id]) }, onUndoSkip: { model.undoSkip(id: $0.id) },
                                      onDelete: { delete($0) })
                         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
                 }
@@ -73,8 +80,7 @@ struct AlarmView: View {
     @ViewBuilder
     private func top(next: AlarmOccurrence?, notSet: Bool, now: Date, proxy: ScrollViewProxy) -> some View {
         if notSet {
-            AlarmsNotSetCard(reason: AlarmNotSetReason.choose(lastSyncError: live.lastSyncError),
-                             onReconnect: reconnect)
+            AlarmsNotSetCard(reason: notSetReason, onReconnect: reconnect)
                 .padding(.horizontal, ThemeSpace.s5)
         } else {
             AlarmHero(content: heroContent(next, now: now), transition: heroTransition,
@@ -90,20 +96,24 @@ struct AlarmView: View {
     }
 
     private func heroContent(_ next: AlarmOccurrence?, now: Date) -> AlarmHeroContent? {
-        guard let next, let alarm = alarm(in: next) else { return nil }
+        let members = alarms(in: next)
+        guard let next, !members.isEmpty else { return nil }
         return AlarmHeroContent(time: AlarmListText.ringingTime(fire: next.fireAt, calendar: calendar),
-                                day: AlarmListText.heroDay(fire: next.fireAt, now: now, calendar: calendar),
+                                day: AlarmListText.dayWord(of: next.fireAt, now: now, calendar: calendar),
                                 countdown: AlarmListText.heroCountdown(fire: next.fireAt, now: now),
-                                isOneOff: alarm.isOneOff)
+                                isOneOff: members.allSatisfy(\.isOneOff))
     }
 
-    private func alarm(in occurrence: AlarmOccurrence) -> StrapAlarm? {
-        guard let id = occurrence.alarmIds.first else { return nil }
-        return model.alarms.first { $0.id == id }
+    /// The alarms that ring together in an occurrence, in a stable order (label, then id).
+    private func alarms(in occurrence: AlarmOccurrence?) -> [StrapAlarm] {
+        guard let occurrence else { return [] }
+        let ids = Set(occurrence.alarmIds)
+        return model.alarms.filter { ids.contains($0.id) }
+            .sorted { ($0.label, $0.id.uuidString) < ($1.label, $1.id.uuidString) }
     }
 
     private func reveal(_ next: AlarmOccurrence?, proxy: ScrollViewProxy) {
-        guard let id = next?.alarmIds.first else { return }
+        guard let id = alarms(in: next).first?.id else { return }
         highlighted = id
         withAnimation { proxy.scrollTo(id, anchor: .center) }
     }
@@ -119,18 +129,25 @@ struct AlarmView: View {
     }
 
     private func heroSkip(_ next: AlarmOccurrence?) {
-        guard let next, let alarm = alarm(in: next) else { return }
-        confirm = alarm.isOneOff ? .turnOff(alarm.id) : .skip(alarm.id)
+        let members = alarms(in: next)
+        guard !members.isEmpty else { return }
+        let ids = members.map(\.id)
+        confirm = members.allSatisfy(\.isOneOff) ? .turnOff(ids) : .skip(ids)
     }
 
+    /// Edit opens the first alarm of the occurrence (by label, then id); the rest are in the list.
     private func heroEdit(_ next: AlarmOccurrence?) {
-        guard let next, let alarm = alarm(in: next) else { return }
+        guard let alarm = alarms(in: next).first else { return }
         editing = .existing(alarm)
     }
 
+    private var notSetReason: AlarmNotSetReason {
+        AlarmNotSetReason.choose(lastSyncError: live.lastSyncError, connected: live.connected)
+    }
+
     private func reconnect() {
-        AlarmsNotSetCard.open(settingsFor: AlarmNotSetReason.choose(lastSyncError: live.lastSyncError),
-                              scan: { model.scan() })
+        AlarmsNotSetCard.perform(notSetReason, scan: { model.scan() },
+                                 retry: { model.refreshAlarms(reason: "user", forceRewrite: true) })
     }
 
     // MARK: Bottom bar and toast
@@ -144,12 +161,12 @@ struct AlarmView: View {
         }
     }
 
-    private func show(_ text: String, previous: [StrapAlarm]) {
-        withAnimation { toast = AlarmToastContent(text: text, previous: previous) }
+    private func show(_ text: String, previous: [StrapAlarm], deletedIndex: Int? = nil) {
+        withAnimation { toast = AlarmToastContent(text: text, previous: previous, deletedIndex: deletedIndex) }
     }
 
     private func undo(_ content: AlarmToastContent) {
-        model.restore(content.previous)
+        model.restore(alarms: content.previous, deletedIndex: content.deletedIndex)
         dismissToast(content)
     }
 
@@ -165,33 +182,49 @@ struct AlarmView: View {
     }
 
     private func confirmTitle(now: Date) -> String {
-        guard let confirm, let alarm = model.alarms.first(where: { $0.id == confirm.alarmId }) else { return "" }
+        guard let confirm, let alarm = representative(of: confirm) else { return "" }
         return confirm.title(alarm: alarm, now: now, calendar: calendar)
     }
 
+    /// The alarm a confirm is worded after: the first repeating one (a skip names its next ring).
+    private func representative(of item: AlarmConfirm) -> StrapAlarm? {
+        let members = item.alarmIds.compactMap { id in model.alarms.first { $0.id == id } }
+        return members.first { !$0.isOneOff } ?? members.first
+    }
+
     private func perform(_ item: AlarmConfirm, now: Date) {
-        guard let alarm = model.alarms.first(where: { $0.id == item.alarmId }) else { return }
-        let previous = model.alarms
+        let members = item.alarmIds.compactMap { id in model.alarms.first { $0.id == id } }
+        guard let lead = representative(of: item) else { return }
+        let previous = members
         switch item {
         case .skip:
-            guard let fire = AlarmPlanner.nextOccurrence(of: alarm, after: now, calendar: calendar) else { return }
-            model.skipNext(id: alarm.id, now: now, calendar: calendar)
-            show(AlarmListText.skippedToast(minutes: alarm.minutes, fire: fire, now: now, calendar: calendar),
+            let fire = AlarmPlanner.nextOccurrence(of: lead, after: now, calendar: calendar)
+            var changed = false
+            for alarm in members {
+                if alarm.isOneOff {
+                    model.setEnabled(id: alarm.id, false)
+                    changed = true
+                } else if model.skipNext(id: alarm.id, replacingSkip: true, now: now, calendar: calendar) {
+                    changed = true
+                }
+            }
+            guard changed, let fire else { return }
+            show(AlarmListText.skippedToast(minutes: lead.minutes, fire: fire, now: now, calendar: calendar),
                  previous: previous)
         case .turnOff:
-            model.setEnabled(id: alarm.id, false)
-            show(AlarmListText.turnedOffToast(minutes: alarm.minutes), previous: previous)
+            for alarm in members { model.setEnabled(id: alarm.id, false) }
+            show(AlarmListText.turnedOffToast(minutes: lead.minutes), previous: previous)
         }
     }
 
     /// Turning on never asks; turning off asks first (the switch stays on until confirmed).
     private func setEnabled(_ alarm: StrapAlarm, _ enabled: Bool) {
-        if enabled { model.setEnabled(id: alarm.id, true) } else { confirm = .turnOff(alarm.id) }
+        if enabled { model.setEnabled(id: alarm.id, true) } else { confirm = .turnOff([alarm.id]) }
     }
 
     private func delete(_ alarm: StrapAlarm) {
-        let previous = model.alarms
+        let index = model.alarms.firstIndex { $0.id == alarm.id }
         model.deleteAlarm(id: alarm.id)
-        show(AlarmListText.deletedToast(minutes: alarm.minutes), previous: previous)
+        show(AlarmListText.deletedToast(minutes: alarm.minutes), previous: [alarm], deletedIndex: index)
     }
 }
