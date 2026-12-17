@@ -2,9 +2,10 @@
 import AppIntents
 
 /// Shortcuts action "Show test card" (Strap test experiment, AGENTS.md): starts the test card and logs
-/// what happened. `LiveActivityIntent`, not plain `AppIntent`: ActivityKit refuses a plain intent running
+/// what happened. `AppIntents.LiveActivityIntent` (qualified: the workout code has its own enum of that
+/// name), not plain `AppIntent`: ActivityKit refuses a plain intent running
 /// in a background-launched app. Trimmed from upstream `SyncStrapIntent` (see UPSTREAM.md).
-struct ShowTestCardIntent: LiveActivityIntent {
+struct ShowTestCardIntent: AppIntents.LiveActivityIntent {
     static var title: LocalizedStringResource = "Show test card"
     static var description = IntentDescription(
         "noop-lite experiment: puts a 10-minute countdown card on the Lock Screen and logs whether it started.")
