@@ -231,9 +231,14 @@ final class DebugLogger: @unchecked Sendable {
     /// A short salted hash of a strap identifier, stable per install, so logs can tell straps apart
     /// without carrying the serial or Bluetooth address.
     func hashedId(_ id: String) -> String {
-        var salt = defaults.string(forKey: Self.saltKey)
-        if salt == nil { salt = UUID().uuidString; defaults.set(salt, forKey: Self.saltKey) }
-        let input = Data((salt! + id).utf8)
+        let salt: String
+        if let existing = defaults.string(forKey: Self.saltKey) {
+            salt = existing
+        } else {
+            salt = UUID().uuidString
+            defaults.set(salt, forKey: Self.saltKey)
+        }
+        let input = Data((salt + id).utf8)
         #if canImport(CryptoKit)
         return SHA256.hash(data: input).prefix(6).map { String(format: "%02x", $0) }.joined()
         #else

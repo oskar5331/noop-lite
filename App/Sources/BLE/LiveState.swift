@@ -52,7 +52,9 @@ public final class LiveState: ObservableObject {
     /// source sets it true in its streaming branch and false at every teardown (stop / needs-pairing /
     /// radio-off / connect-fail / disconnect). Twin of the Android LiveState.streamingLiveHR.
     @Published public var streamingLiveHR: Bool = false
-    @Published public var heartRate: Int? = nil
+    @Published public var heartRate: Int? = nil {
+        didSet { if let bpm = heartRate, bpm != oldValue { noteHeartRateForChart(bpm) } }
+    }
     /// Whether the heavy R10/R11 realtime burst is currently armed (the "live feed"). Tracks the
     /// realtime INTENT (startRealtime/stopRealtime), NOT `heartRate` — the lightweight 0x2A37 profile
     /// keeps setting heartRate while bonded, so a heartRate-driven toggle could never read "off". The
@@ -71,6 +73,40 @@ public final class LiveState: ObservableObject {
     /// separate short history to render an actually-moving R-R strip / rolling RMSSD. Appended (never
     /// replaced) by `setRRIntervals(_:)`; emptied by `clearBiometrics()`.
     @Published public private(set) var rrRecent: [Int] = []
+    /// noop-lite Live mode motion (100 Hz raw IMU while the app is open). nil when not streaming.
+    /// `motionSamplesPerSecond` is measured from arrivals; `motionIntensity` is the latest second's
+    /// mean deviation from 1 g (see `LiveMetrics.motionIntensity`); `motionRecent` keeps the last 60.
+    @Published public private(set) var motionSamplesPerSecond: Int? = nil
+    @Published public private(set) var motionIntensity: Double? = nil
+    @Published public private(set) var motionRecent: [Double] = []
+    private var motionArrivals: [Date] = []
+    /// Recent live heart rate for the Live chart: one point per change, last 5 minutes.
+    @Published public private(set) var hrRecent: [LiveMetrics.HRPoint] = []
+    /// Settings line for the last Broadcast HR write (nil until one ran this launch).
+    @Published public var broadcastHrStatus: String? = nil
+
+    public func noteMotion(_ f: Whoop5ImuFrame, now: Date = Date()) {
+        motionArrivals.append(now)
+        motionArrivals.removeAll { now.timeIntervalSince($0) > 5 }
+        let rate = LiveMetrics.samplesPerSecond(frameArrivals: motionArrivals, samplesPerFrame: f.samples.count, now: now)
+        if motionSamplesPerSecond != rate { motionSamplesPerSecond = rate }
+        let intensity = LiveMetrics.motionIntensity(f.samples)
+        motionIntensity = intensity
+        motionRecent.append(intensity)
+        if motionRecent.count > 60 { motionRecent.removeFirst(motionRecent.count - 60) }
+    }
+
+    public func clearMotion() {
+        motionArrivals.removeAll()
+        if motionSamplesPerSecond != nil { motionSamplesPerSecond = nil }
+        if motionIntensity != nil { motionIntensity = nil }
+        if !motionRecent.isEmpty { motionRecent.removeAll() }
+    }
+
+    /// Append the live heart rate to the chart buffer (called whenever `heartRate` gets a new value).
+    func noteHeartRateForChart(_ bpm: Int, now: Date = Date()) {
+        hrRecent = LiveMetrics.appending(LiveMetrics.HRPoint(at: now, bpm: bpm), to: hrRecent, window: 300)
+    }
     /// The WHOOP strap's last reported charge. NOT the active device's.
     ///
     /// Two properties make this dangerous to read on its own, and both are deliberate. It is the

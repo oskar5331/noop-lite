@@ -24,6 +24,20 @@ jobs:
       - name: swift test (Linux, Docker)
         run: tools/linux-swift/test.sh Packages/${{ matrix.package }}
 
+  lint:
+    name: SwiftLint (code rules, new code only)
+    runs-on: ubuntu-latest
+    container: swift:6.1-noble
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install SwiftLint 0.57.1 (release binary)
+        run: |
+          apt-get update -qq && apt-get install -y -qq curl unzip >/dev/null
+          curl -fsSL -o /tmp/swiftlint.zip https://github.com/realm/SwiftLint/releases/download/0.57.1/swiftlint_linux.zip
+          unzip -q /tmp/swiftlint.zip -d /tmp/swiftlint
+      - name: swiftlint lint (errors fail, warnings are advisory)
+        run: LINUX_SOURCEKIT_LIB_PATH=/usr/lib /tmp/swiftlint/swiftlint lint --reporter github-actions-logging
+
   ios:
     name: iOS build, tests, unsigned .ipa
     # Intel image: GitHub reports capacity constraints on the arm64 macOS pool (jobs were never acquired).
