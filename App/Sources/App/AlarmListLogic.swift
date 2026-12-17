@@ -54,12 +54,12 @@ enum AlarmListText {
         AlarmText.countdown(from: now, to: fire)
     }
 
-    /// "Daily", "Weekdays", "Weekends" or "Tue, Thu"; a one-off says when it rings.
+    /// "Daily", "Weekdays", "Weekends" or "Tue, Thu"; a one-off says when it rings, or nothing once it won't
+    /// (the owner wants no "Once" label).
     static func days(of alarm: StrapAlarm, next: Date?, now: Date, calendar: Calendar) -> String {
         if alarm.isOneOff {
-            guard let next else { return "Once" }
-            let word = dayWord(of: next, now: now, calendar: calendar)
-            return word
+            guard let next else { return "" }
+            return dayWord(of: next, now: now, calendar: calendar)
         }
         let set = alarm.weekdays
         if set == AlarmDays.all { return "Daily" }
@@ -73,7 +73,7 @@ enum AlarmListText {
     static func subtitle(of alarm: StrapAlarm, next: Date?, now: Date, calendar: Calendar) -> String {
         let daysText = days(of: alarm, next: next, now: now, calendar: calendar)
         let label = alarm.label.trimmingCharacters(in: .whitespaces)
-        return label.isEmpty ? daysText : "\(label) · \(daysText)"
+        return [label, daysText].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// The amber pill beside a skipped alarm's time: "Skips tomorrow", "Skips Tue".

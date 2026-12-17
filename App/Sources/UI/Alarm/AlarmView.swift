@@ -2,13 +2,13 @@ import SwiftUI
 import WhoopProtocol
 
 /// The Alarm page: hero (or the "Alarms not set" card), the alarm list under a blurred bottom bar, the
-/// confirm sheet, the undo toast and the add/edit sheet.
+/// hero's confirm sheet, the undo toast and the add/edit sheet.
 struct AlarmView: View {
     @Environment(\.theme) private var theme
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var live: LiveState
     let onSettings: () -> Void
-    /// True while the edit sheet or confirm dialog is up, so the ring cover waits for it to close.
+    /// True while the edit sheet or confirm sheet is up, so the ring cover waits for it to close.
     @Binding var editorOpen: Bool
 
     enum EditTarget: Identifiable {
@@ -67,10 +67,9 @@ struct AlarmView: View {
                 }
             }
         }
-        .confirmationDialog(confirmTitle(now: now), isPresented: confirmShown, titleVisibility: .visible,
-                            presenting: confirm) { item in
-            Button(item.actionTitle) { perform(item, now: now) }
-            Button("Cancel", role: .cancel) {}
+        .sheet(item: $confirm) { item in
+            AlarmConfirmSheet(title: confirmTitle(item, now: now), actionTitle: item.actionTitle,
+                              onConfirm: { perform(item, now: now) }).themed()
         }
         .task(id: highlighted) { await clearHighlight() }
     }
@@ -179,13 +178,9 @@ struct AlarmView: View {
 
     // MARK: Confirm and actions
 
-    private var confirmShown: Binding<Bool> {
-        Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } })
-    }
-
-    private func confirmTitle(now: Date) -> String {
-        guard let confirm, let alarm = representative(of: confirm) else { return "" }
-        return confirm.title(alarm: alarm, now: now, calendar: calendar)
+    private func confirmTitle(_ item: AlarmConfirm, now: Date) -> String {
+        guard let alarm = representative(of: item) else { return "" }
+        return item.title(alarm: alarm, now: now, calendar: calendar)
     }
 
     /// The alarm a confirm is worded after: the first repeating one (a skip names its next ring).
@@ -219,9 +214,10 @@ struct AlarmView: View {
         }
     }
 
-    /// Turning on never asks; turning off asks first (the switch stays on until confirmed).
+    /// The list switch acts at once (the owner wants no confirm there); turning off still offers Undo.
     private func setEnabled(_ alarm: StrapAlarm, _ enabled: Bool) {
-        if enabled { model.setEnabled(id: alarm.id, true) } else { confirm = .turnOff([alarm.id]) }
+        model.setEnabled(id: alarm.id, enabled)
+        if !enabled { show(AlarmListText.turnedOffToast(minutes: alarm.minutes), previous: [alarm]) }
     }
 
     private func delete(_ alarm: StrapAlarm) {

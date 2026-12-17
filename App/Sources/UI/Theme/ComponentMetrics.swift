@@ -102,6 +102,11 @@ extension ComponentMetrics {
     // Alarm toast
     static let toastShadowRadius: CGFloat = 12
 
+    // Alarm confirm sheet (mockup: 56 pt buttons, title row, 8 pt gaps)
+    static let confirmButtonHeight: CGFloat = 56
+    /// Title row + action + gap + Cancel + bottom gap, with room for a two-line title.
+    static let confirmSheetHeight: CGFloat = 190
+
     // Ringing screen (the CVI board's 96 pt strap disc inside a 160 pt pulse area)
     static let ringingDisc: CGFloat = 96
     static let ringingPulseArea: CGFloat = 160

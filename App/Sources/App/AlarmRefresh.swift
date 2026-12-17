@@ -15,7 +15,7 @@ enum AlarmRefreshDecision: Equatable {
 
     /// Margin past the guard window so the retry lands outside it, not on its edge.
     static let retryMarginSeconds: TimeInterval = 1
-    /// Past the 60 s post-fire guard, so the refresh after an alarm fired is not blocked.
+    /// Past the post-fire guard (`AlarmPlanner.rewriteGuardAfterSeconds`), so the refresh after an alarm fired is not blocked.
     static let afterFireRefreshSeconds: TimeInterval = 90
 
     static func decide(slotTestActive: Bool, plan: AlarmSlotPlan, loaded: LoadedAlarms?,

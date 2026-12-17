@@ -79,10 +79,11 @@ public struct LoadedAlarms: Codable, Equatable, Sendable {
 public enum AlarmPlanner {
     /// How far ahead occurrences are searched; 8 covers a full week plus today's already-passed time.
     public static let lookaheadDays = 8
-    /// Never rewrite while an alarm is about to ring.
-    public static let rewriteGuardBeforeSeconds: TimeInterval = 120
-    /// A standard buzz lasts 30 s and a rewrite during it is untested.
-    public static let rewriteGuardAfterSeconds: TimeInterval = 60
+    /// Never rewrite while an alarm is about to ring. A DISABLE + SET takes about a second; 120 s held every
+    /// write back when alarms sat 1-3 min apart (field test 2026-12-17), so the margin stays small.
+    public static let rewriteGuardBeforeSeconds: TimeInterval = 30
+    /// A standard buzz lasts 30 s and a rewrite during it is untested; 5 s covers phone/strap clock skew.
+    public static let rewriteGuardAfterSeconds: TimeInterval = 35
     /// The owner wants time to open the app before coverage ends.
     public static let reminderLeadSeconds: TimeInterval = 10_800
     private static let secondsPerDay: TimeInterval = 86_400
@@ -177,10 +178,21 @@ public enum AlarmPlanner {
 
     public static func alarmsNotSet(alarms: [StrapAlarm], loaded: LoadedAlarms?, now: Date,
                                     calendar: Calendar) -> Bool {
-        guard let next = occurrences(of: alarms, after: now, limit: 1, calendar: calendar).first else {
-            return false
+        let planned = occurrences(of: alarms, after: now, limit: AlarmPayload.alarmIdRange.count, calendar: calendar)
+        if let next = planned.first, !(loaded?.contains(fireAt: next.fireAt) ?? false) { return true }
+        return heldStaleRing(planned: planned, loaded: loaded, now: now)
+    }
+
+    /// A ring the strap still holds that the list no longer wants (skipped, switched off or deleted while away)
+    /// buzzes anyway. Only held rings up to the last planned one count: a new earlier alarm pushes later rings out.
+    private static func heldStaleRing(planned: [AlarmOccurrence], loaded: LoadedAlarms?, now: Date) -> Bool {
+        let plannedMinutes = Set(planned.map { minuteKey($0.fireAt) })
+        let horizon = planned.count < AlarmPayload.alarmIdRange.count ? nil : planned.last?.fireAt
+        return (loaded?.slots ?? []).contains { slot in
+            let fire = slot.occurrence.fireAt
+            let inPlanWindow = horizon.map { fire <= $0 } ?? true
+            return fire > now && inPlanWindow && !plannedMinutes.contains(minuteKey(fire))
         }
-        return !(loaded?.contains(fireAt: next.fireAt) ?? false)
     }
 
     public static func reminderDate(alarms: [StrapAlarm], loaded: LoadedAlarms?, now: Date,
