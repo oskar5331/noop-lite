@@ -15,13 +15,26 @@ final class WorkoutDynamicAxisTests: XCTestCase {
         [Double?](repeating: bpm, count: seconds)
     }
 
-    func testOneMinuteSitsAtTheMiddle() {
+    func testGentleCurvePutsAQuarterOfTheSessionAgoNearTheMiddle() {
         for window in [480, 1_200, 3_600] {
-            XCTAssertEqual(WorkoutDynamicAxis.fraction(age: 60, window: window), 0.5, accuracy: 1e-9)
             XCTAssertEqual(WorkoutDynamicAxis.fraction(age: 0, window: window), 0, accuracy: 1e-9)
             XCTAssertEqual(WorkoutDynamicAxis.fraction(age: Double(window), window: window), 1, accuracy: 1e-9)
+            // (1/3)^0.65 = 0.49: a third of the window ago sits at about the middle, whatever the length.
+            XCTAssertEqual(WorkoutDynamicAxis.fraction(age: Double(window) / 3, window: window), 0.49, accuracy: 0.01)
         }
-        XCTAssertEqual(WorkoutDynamicAxis.exponent(window: 480), log(0.5) / log(60.0 / 480.0), accuracy: 1e-12)
+        // 45 min session: the middle is about 15 min ago (not 1 min, which squeezed far too hard).
+        XCTAssertEqual(WorkoutDynamicAxis.fraction(age: 900, window: 2_700), 0.49, accuracy: 0.01)
+        XCTAssertLessThan(WorkoutDynamicAxis.fraction(age: 60, window: 2_700), 0.15)
+    }
+
+    func testOlderSecondsShrinkGraduallyNeverCrushed() {
+        // Width of one minute at increasing ages in a 60 min session: shrinks steadily, oldest still visible.
+        let widths = stride(from: 60, through: 3_540, by: 60).map {
+            (WorkoutDynamicAxis.fraction(age: Double($0 + 60), window: 3_600)
+                - WorkoutDynamicAxis.fraction(age: Double($0), window: 3_600)) * widthPt
+        }
+        XCTAssertEqual(widths, widths.sorted(by: >))
+        XCTAssertGreaterThan(widths.last ?? 0, 3, "the oldest minute stays at least one column wide")
     }
 
     func testWindowIsEightMinutesForAShortSessionAndTheSessionWhenLonger() {
@@ -60,7 +73,8 @@ final class WorkoutDynamicAxisTests: XCTestCase {
         }
         let early = try XCTUnwrap(render(WorkoutDynamicAxis(), flat(300)))
         XCTAssertEqual(early.ticks.map(\.label), ["-4", "-2", "-1"])
-        XCTAssertEqual(try XCTUnwrap(early.ticks.last).x, 0.5, accuracy: 0.001, "one minute is at the middle")
+        // (60 / 480)^0.65 from the right: 1 min ago sits about a quarter in from "now".
+        XCTAssertEqual(try XCTUnwrap(early.ticks.last).x, 1 - 0.259, accuracy: 0.002)
     }
 
     func testNoDataPlotsNothing() {
