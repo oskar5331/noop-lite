@@ -1045,6 +1045,11 @@ public final class BLEManager: NSObject, ObservableObject {
 
     /// Test-only: kick an offload the way a manual "Sync now" does.
     func beginBackfillForTesting() -> Bool { beginBackfill() }
+    /// noop-lite: called on every live strap EVENT packet, before its sync kick (BackgroundSync logs
+    /// the wake and the gap between events).
+    var onStrapEvent: (() -> Void)?
+    /// noop-lite: rows the current (or last) offload persisted, for the background-sync log line.
+    var sessionRowsPersisted: Int { backfiller?.sessionRowsPersisted ?? 0 }
     var isBackfillingForTesting: Bool { backfilling }
     var backfillerForTesting: Backfiller? { backfiller }
     /// #730: a DISABLE_ALARM that `send` dropped because the link wasn't up. The connect-settle hook
@@ -1422,7 +1427,10 @@ public final class BLEManager: NSObject, ObservableObject {
         central = CBCentralManager(delegate: self, queue: .main)
         #endif
         // Strap-as-clock: an incoming EVENT packet kicks a rate-limited catch-up sync.
-        router.onSyncTrigger = { [weak self] in self?.requestSync(.strap) }
+        router.onSyncTrigger = { [weak self] in
+            self?.onStrapEvent?()   // noop-lite: background-sync wake log (BackgroundSync)
+            self?.requestSync(.strap)
+        }
         router.onStrapSerial = { [weak self] serial in self?.noteHarvardSerial(serial) }   // #1193
         // #78 hole-4: a paused-for-bond-loop strap gets one bounded salvage attempt per app-foreground.
         installForegroundSalvageProbe()
@@ -1605,7 +1613,10 @@ public final class BLEManager: NSObject, ObservableObject {
         central = CBCentralManager(delegate: self, queue: .main)
         #endif
         // Strap-as-clock: an incoming EVENT packet kicks a rate-limited catch-up sync.
-        router.onSyncTrigger = { [weak self] in self?.requestSync(.strap) }
+        router.onSyncTrigger = { [weak self] in
+            self?.onStrapEvent?()   // noop-lite: background-sync wake log (BackgroundSync)
+            self?.requestSync(.strap)
+        }
         router.onStrapSerial = { [weak self] serial in self?.noteHarvardSerial(serial) }   // #1193
         // #78 hole-4: a paused-for-bond-loop strap gets one bounded salvage attempt per app-foreground.
         installForegroundSalvageProbe()

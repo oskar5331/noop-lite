@@ -53,3 +53,21 @@ Settings → turn on **Experiments** → **Strap test**. With the strap connecte
 3. Tap **Alarm in 2 minutes**, lock the phone, wait. Note whether the strap buzzes on its own.
    Then tap **Restore my daily alarm**.
 4. Tap **Prepare strap log** → **Share strap log** and send the log, with what you felt.
+
+## Background sync test
+iOS lets the app sync history in the background: a background refresh asked for every 15 minutes (iOS
+decides when it really runs; none while Background App Refresh or Low Power Mode is off), and extra
+time around every sync that starts while the phone is locked. To see what that buys, and what live heart
+rate in the background costs:
+1. Day A: Settings → Sync → **Live HR in background** on (the default). Use the phone normally, note the
+   strap and phone battery in the morning and evening.
+2. Day B: the same with **Live HR in background** off.
+3. Each evening, Settings → **Share strap log** and look for these lines:
+   - `Wake: source=bgRefresh|strapEvent|connect|hrPacket|foreground bg=yes sinceSync=903s` — what woke
+     the app and how long since the last completed sync. With live HR off, `strapEvent` lines also show
+     `eventGap=` (the time since the previous strap event).
+   - `Sync: offload started … battery=78%` and `Sync: offload ended after 42s rows=1234 battery=78%`.
+   - `BGRefresh: granted, plan=…` / `BGRefresh: done after …`, and `BGTask: granted, remaining 29s` /
+     `BGTask: ended|expired after …`. An `expired` line means iOS cut a sync short.
+4. Compare the two days: the gaps in `sinceSync`, how many `bgRefresh` wakes iOS granted, and the
+   battery drop on strap and phone.

@@ -80,7 +80,10 @@ and the more it must be covered by a `swift test` that needs no app, strap or Co
     appearance) is in `App/GlanceLogic.swift`, tested by `AppTests/GlanceLogicTests`. The Live graph's
     data path (`LiveState.hrSession` 1 Hz session buffer → `Data/LivePlot.swift` axes and smoothing →
     `Data/SqueezeAxis.swift` for the Squeezed range) is tested by `AppTests/SqueezeAxisTests`.
-    App icon: `App/Resources/Assets.xcassets`.
+    App icon: `App/Resources/Assets.xcassets`. Background sync: `App/BackgroundSync.swift` (BGAppRefreshTask
+    every 15 min, background-task assertion around background offloads, `Wake:`/`Sync:`/`BGTask:` log
+    lines) over the pure `App/BackgroundSyncScheduler.swift` and `App/SyncWakeLog.swift`, tested by
+    `AppTests/BackgroundSyncTests`; the Settings switch "Live HR in background" is `AppModel.continuousSync`.
 - `App/Widgets/` + `App/Shared/` — the `NoopLiteWidgets` extension (workout Live Activity only) and the
   `WorkoutActivityAttributes` both targets compile; the app side is `App/Sources/Workout/WorkoutLiveActivity.swift`.
 - `AppTests/` — XCTest bundle `NoopLiteTests`, hosted by the app, run on the iOS Simulator in CI.

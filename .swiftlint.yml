@@ -35,6 +35,10 @@ included:
   - App/Widgets
   - App/Shared
   - App/Sources/App/DoubleTapNotifier.swift
+  - App/Sources/App/BackgroundSync.swift
+  - App/Sources/App/BackgroundSyncScheduler.swift
+  - App/Sources/App/SyncWakeLog.swift
+  - AppTests/BackgroundSyncTests.swift
   - AppTests/Support
   - AppTests/FakeStrapTests.swift
   - AppTests/AlarmSlotTestTests.swift
