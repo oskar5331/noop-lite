@@ -16,13 +16,13 @@ To pull a later upstream fix, diff the upstream path from the commit below and a
 | App/Sources/Collect/{ClockCorrelation, ClockPolicy, PrunePolicy, StorePaths}.swift | Strand/Collect/ | 2a1de76 |
 | App/Sources/Data/DeviceRegistry.swift | Strand/Data/DeviceRegistry.swift (minus IMU session file cleanup) | 2a1de76 |
 | App/Sources/App/AppModel.swift | Strand/App/AppModel.swift: only `logTimeFormatter`/`stamped`, `scan`, `applySmartAlarm`, `nextSmartAlarmDate`, the alarm re-apply wiring and daily re-arm; the rest is new | 2a1de76 |
-| AppTests/*Tests.swift (except FakeStrapTests, NightMetricsTests, SmokeTests) | StrandTests/ (import renamed; test fakes lost the removed `enqueueRawBatch` requirement) | 2a1de76 |
+| AppTests/*Tests.swift (except FakeStrapTests, NightMetricsTests, RepositoryTests, SmokeTests) | StrandTests/ (import renamed; test fakes lost the removed `enqueueRawBatch` requirement) | 2a1de76 |
 | AppTests/Resources/whoop5_rr_paired_capture.json | StrandTests/Resources/ | 2a1de76 |
 
 New in noop-lite (no upstream counterpart): `App/Sources/BLE/StrapTransport.swift`,
 `App/Sources/Data/{NightMetrics, Repository}.swift` (Repository replaces upstream's 3.5k-line one),
 `App/Sources/UI/*`, `App/Sources/App/NoopLiteApp.swift`, `AppTests/Support/FakeStrap.swift`,
-`AppTests/{FakeStrapTests, NightMetricsTests}.swift`, `AppTests/Resources/whoop5_offload.json` (real
+`AppTests/{FakeStrapTests, NightMetricsTests, RepositoryTests}.swift`, `App/Sources/App/StrapProbe.swift`, `App/Sources/Debug/*`, `Packages/DebugLog`, `.swiftlint.yml`, `AppTests/Resources/whoop5_offload.json` (real
 WHOOP 5.0 frames from `Packages/WhoopProtocol/Tests/.../Whoop5HistoricalTests.swift`; the second
 HISTORY_END and the HISTORY_COMPLETE are those frames with the trim / meta-type byte changed and CRCs
 recomputed), `tools/linux-typecheck/`.
