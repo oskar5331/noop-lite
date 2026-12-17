@@ -1,4 +1,5 @@
 import SwiftUI
+import DebugLog
 
 /// Settings (sheet from the gear): strap, export, sync, appearance, Now ring and storage, experiments.
 struct SettingsView: View {
@@ -28,6 +29,11 @@ struct SettingsView: View {
                 appearanceSection
                 storageSection
                 experimentsSection
+                Section {
+                    ValueRow(label: "Build", value: BuildLabel.current)
+                        .textSelection(.enabled)
+                }
+                .groupedRows()
             }
             .groupedList()
             .navigationTitle("Settings")
