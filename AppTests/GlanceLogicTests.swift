@@ -7,7 +7,7 @@ import WhoopProtocol
 final class GlanceLogicTests: XCTestCase {
     private var utc: Calendar {
         var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(identifier: "UTC")!
+        c.timeZone = TimeZone(identifier: "UTC") ?? TimeZone(secondsFromGMT: 0) ?? .current
         return c
     }
 
@@ -38,8 +38,8 @@ final class GlanceLogicTests: XCTestCase {
         XCTAssertNil(none.caption)
     }
 
-    func testRingTrackerAndStepGoalPersistence() {
-        let d = UserDefaults(suiteName: "GlanceLogicTests.ring")!
+    func testRingTrackerAndStepGoalPersistence() throws {
+        let d = try XCTUnwrap(UserDefaults(suiteName: "GlanceLogicTests.ring"))
         d.removePersistentDomain(forName: "GlanceLogicTests.ring")
         XCTAssertEqual(AppModel.loadRingTracker(d), .steps)
         XCTAssertEqual(AppModel.loadStepGoal(d), AppModel.defaultStepGoal)
@@ -72,8 +72,8 @@ final class GlanceLogicTests: XCTestCase {
         XCTAssertEqual(AlarmDays.toggled(9, in: [3]), [3])
     }
 
-    func testAlarmWeekdaysPersistence() {
-        let d = UserDefaults(suiteName: "GlanceLogicTests.alarm")!
+    func testAlarmWeekdaysPersistence() throws {
+        let d = try XCTUnwrap(UserDefaults(suiteName: "GlanceLogicTests.alarm"))
         d.removePersistentDomain(forName: "GlanceLogicTests.alarm")
         XCTAssertEqual(AppModel.loadAlarmWeekdays(d), AlarmDays.all)
         d.set(AlarmDays.encode([2, 3, 4, 5, 6]), forKey: AppModel.alarmWeekdaysKey)
@@ -87,9 +87,9 @@ final class GlanceLogicTests: XCTestCase {
         d.removePersistentDomain(forName: "GlanceLogicTests.alarm")
     }
 
-    func testWeekdaysReachNextAlarmDate() {
+    func testWeekdaysReachNextAlarmDate() throws {
         // 2026-12-18 is a Friday. Weekdays only (Mon–Fri) at 06:45, asked Friday 08:00 → Monday 21st.
-        let now = utc.date(from: DateComponents(year: 2026, month: 12, day: 18, hour: 8))!
+        let now = try XCTUnwrap(utc.date(from: DateComponents(year: 2026, month: 12, day: 18, hour: 8)))
         let next = AppModel.nextSmartAlarmDate(minutes: 6 * 60 + 45, weekdays: [2, 3, 4, 5, 6], from: now, calendar: utc)
         XCTAssertEqual(next, utc.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 6, minute: 45)))
         let any = AppModel.nextSmartAlarmDate(minutes: 6 * 60 + 45, weekdays: AlarmDays.all, from: now, calendar: utc)
@@ -108,8 +108,8 @@ final class GlanceLogicTests: XCTestCase {
 
     // MARK: Night
 
-    func testLastSevenFillsGapsOldestFirst() {
-        let last = utc.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 12))! // Wednesday
+    func testLastSevenFillsGapsOldestFirst() throws {
+        let last = try XCTUnwrap(utc.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 12))) // Wednesday
         func night(_ day: String, _ sleep: Int?) -> NightSummary {
             NightSummary(day: day, windowStart: 0, windowEnd: 1, sleepSeconds: sleep, restingHR: 50,
                          hrvRmssd: 60, hrSamples: 1, rrIntervals: 1)

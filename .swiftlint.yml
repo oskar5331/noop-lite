@@ -27,6 +27,10 @@ included:
   - App/Sources/Data/Repository.swift
   - App/Sources/Data/LiveMetrics.swift
   - App/Sources/Data/HRCoverage.swift
+  - App/Sources/Data/StepTotals.swift
+  - App/Sources/Data/SqueezeAxis.swift
+  - App/Sources/Data/LivePlot.swift
+  - App/Sources/App/GlanceLogic.swift
   - AppTests/Support
   - AppTests/FakeStrapTests.swift
   - AppTests/AlarmSlotTestTests.swift
@@ -35,6 +39,9 @@ included:
   - AppTests/RepositoryTests.swift
   - AppTests/ContinuousSyncTests.swift
   - AppTests/StreamDiagnosticsTests.swift
+  - AppTests/GlanceLogicTests.swift
+  - AppTests/SqueezeAxisTests.swift
+  - AppTests/ThemeTokensTests.swift
   - Packages/DebugLog/Sources
   - Packages/DebugLog/Tests
 
