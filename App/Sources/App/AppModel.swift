@@ -32,6 +32,10 @@ final class AppModel: ObservableObject {
     static let continuousSyncKey = "noopLite.continuousSync"
     static let liveMotionKey = "noopLite.liveMotion"
     static let broadcastHrKey = "noopLite.broadcastHr"
+    static let alarmWeekdaysKey = "noopLite.alarmWeekdays"
+    static let ringTrackerKey = "noopLite.ringTracker"
+    static let stepGoalKey = "noopLite.stepGoal"
+    static let defaultStepGoal = 10_000
 
     let live: LiveState
     let ble: BLEManager
@@ -47,6 +51,19 @@ final class AppModel: ObservableObject {
     /// Wake time as minutes after local midnight.
     @Published var alarmMinutes: Int {
         didSet { UserDefaults.standard.set(alarmMinutes, forKey: Self.alarmMinutesKey) }
+    }
+    /// Alarm repeat days as `Calendar` weekdays (1 = Sunday … 7 = Saturday); never empty, all seven =
+    /// every day. Passed to `nextSmartAlarmDate(minutes:weekdays:)`.
+    @Published var alarmWeekdays: Set<Int> {
+        didSet { UserDefaults.standard.set(AlarmDays.encode(alarmWeekdays), forKey: Self.alarmWeekdaysKey) }
+    }
+    /// What the ring around the heart rate on Now shows.
+    @Published var ringTracker: RingTracker {
+        didSet { UserDefaults.standard.set(ringTracker.rawValue, forKey: Self.ringTrackerKey) }
+    }
+    /// Daily step goal for the Steps ring.
+    @Published var stepGoal: Int {
+        didSet { UserDefaults.standard.set(stepGoal, forKey: Self.stepGoalKey) }
     }
     /// Settings → Experiments. Off by default; shows the Strap test screen (see StrapProbe.swift).
     @Published var experimentsEnabled: Bool {
@@ -99,6 +116,9 @@ final class AppModel: ObservableObject {
         selectedModel = d.string(forKey: Self.selectedModelKey).flatMap(WhoopModel.init(rawValue:)) ?? .whoop5mg
         alarmEnabled = d.bool(forKey: Self.alarmEnabledKey)
         alarmMinutes = d.object(forKey: Self.alarmMinutesKey) as? Int ?? 7 * 60
+        alarmWeekdays = Self.loadAlarmWeekdays(d)
+        ringTracker = Self.loadRingTracker(d)
+        stepGoal = Self.loadStepGoal(d)
         experimentsEnabled = d.bool(forKey: Self.experimentsEnabledKey)
         continuousSync = d.object(forKey: Self.continuousSyncKey) as? Bool ?? true
         liveMotion = d.object(forKey: Self.liveMotionKey) as? Bool ?? true
@@ -205,10 +225,33 @@ final class AppModel: ObservableObject {
 
     func buzz() { ble.buzzStrapOnce() }
 
+    /// Alarm → Test buzz: a single pulse over the same acked notify buzz the Strap test uses.
+    func testBuzz() { ble.buzzStrap(loops: 1) }
+
     // MARK: - Silent alarm
 
+    /// Persisted alarm repeat days (missing or malformed → every day).
+    nonisolated static func loadAlarmWeekdays(_ d: UserDefaults) -> Set<Int> {
+        AlarmDays.decode(d.object(forKey: alarmWeekdaysKey))
+    }
+
+    nonisolated static func loadRingTracker(_ d: UserDefaults) -> RingTracker {
+        d.string(forKey: ringTrackerKey).flatMap(RingTracker.init(rawValue:)) ?? .steps
+    }
+
+    nonisolated static func loadStepGoal(_ d: UserDefaults) -> Int {
+        let v = d.integer(forKey: stepGoalKey)
+        return v > 0 ? v : defaultStepGoal
+    }
+
+    /// The next instant the alarm will fire with the current settings (nil when off).
+    var nextAlarmDate: Date? {
+        guard alarmEnabled else { return nil }
+        return Self.nextSmartAlarmDate(minutes: alarmMinutes, weekdays: alarmWeekdays)
+    }
+
     /// Arm (or disarm) the strap's firmware alarm from the current settings. Upstream `applySmartAlarm`
-    /// minus weekday sets, per-day overrides and the backup phone notification.
+    /// minus per-day overrides and the backup phone notification.
     func applySmartAlarm() {
         if AlarmSlotTestPlan.isActive(until: slotTestActiveUntil, now: Date()) {
             live.append(log: Self.stamped("Alarm: daily alarm not applied, an alarm slot test is running"))
@@ -218,7 +261,7 @@ final class AppModel: ObservableObject {
             ble.disableStrapAlarm()
             return
         }
-        guard let next = Self.nextSmartAlarmDate(minutes: alarmMinutes, weekdays: []) else {
+        guard let next = Self.nextSmartAlarmDate(minutes: alarmMinutes, weekdays: alarmWeekdays) else {
             ble.disableStrapAlarm()
             return
         }

@@ -80,8 +80,10 @@ public final class LiveState: ObservableObject {
     @Published public private(set) var motionIntensity: Double? = nil
     @Published public private(set) var motionRecent: [Double] = []
     private var motionArrivals: [Date] = []
-    /// Recent live heart rate for the Live chart: one point per change, last 5 minutes.
+    /// Recent live heart rate for the Live chart: one point per change, last `hrRecentWindow` seconds
+    /// (the Live screen's longest range, 10 minutes).
     @Published public private(set) var hrRecent: [LiveMetrics.HRPoint] = []
+    public static let hrRecentWindow: TimeInterval = 600
     /// Settings line for the last Broadcast HR write (nil until one ran this launch).
     @Published public var broadcastHrStatus: String? = nil
 
@@ -105,7 +107,7 @@ public final class LiveState: ObservableObject {
 
     /// Append the live heart rate to the chart buffer (called whenever `heartRate` gets a new value).
     func noteHeartRateForChart(_ bpm: Int, now: Date = Date()) {
-        hrRecent = LiveMetrics.appending(LiveMetrics.HRPoint(at: now, bpm: bpm), to: hrRecent, window: 300)
+        hrRecent = LiveMetrics.appending(LiveMetrics.HRPoint(at: now, bpm: bpm), to: hrRecent, window: Self.hrRecentWindow)
     }
     /// The WHOOP strap's last reported charge. NOT the active device's.
     ///

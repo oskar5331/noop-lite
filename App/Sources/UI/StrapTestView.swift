@@ -11,12 +11,11 @@ struct StrapTestView: View {
 
     var body: some View {
         Form {
+          Group {
             Section {
                 LabeledContent("Status", value: live.connectionStatusLabel)
                 LabeledContent("Last strap event", value: live.lastEvent ?? "none yet")
                 LabeledContent("Double-taps this run", value: "\(model.doubleTapCount)")
-            } footer: {
-                Text("Double-tap the strap and watch the counter. If it stays at 0, the 5.0 doesn't report taps.")
             }
 
             DebugToolsSections()
@@ -31,7 +30,7 @@ struct StrapTestView: View {
             } header: {
                 Text("Buzz")
             } footer: {
-                Text("Each sends one buzz command with that many pulses (5 at most). If the strap keeps buzzing, double-tap it or put it on the charger.")
+                Text("Still buzzing? Double-tap the strap or reboot it.")
             }
 
             Section {
@@ -48,7 +47,7 @@ struct StrapTestView: View {
             } header: {
                 Text("Alarm")
             } footer: {
-                Text("The test alarm replaces your daily alarm on the strap. Tap Restore when done. Lock the phone and wait: the strap should buzz on its own.")
+                Text("Tap Restore when done.")
             }
             .disabled(!ready)
 
@@ -73,7 +72,10 @@ struct StrapTestView: View {
             } header: {
                 Text("Strap log (newest first)")
             }
+          }
+          .glanceRow()
         }
+        .glanceList()
         .navigationTitle("Strap test")
     }
 }

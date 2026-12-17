@@ -69,7 +69,11 @@ and the more it must be covered by a `swift test` that needs no app, strap or Co
   - `Data/` — `Repository` (per-night reads + CSV/JSON export), `NightMetrics` (pure sleep / resting
     HR / RMSSD math), `DeviceRegistry`.
   - `App/` — `AppModel` (owns LiveState, BLEManager, Repository; strap model and alarm settings) and
-    the `@main` app. `UI/` — three SwiftUI tabs: Now, History, Settings.
+    the `@main` app. `UI/` — the "Glance" design: three horizontally paged screens (Now, Night,
+    Alarm) with page dots in `RootView`; Settings is a sheet behind the gear, Live (HR graph, HRV,
+    motion) a sheet behind the pulse button on Now. Colours in `UI/Theme.swift` (dark + light, follow
+    the system). Pure screen logic (ring progress, alarm days, 7-night series, Live ranges) is in
+    `App/GlanceLogic.swift`, tested by `AppTests/GlanceLogicTests`. App icon: `App/Resources/Assets.xcassets`.
 - `AppTests/` — XCTest bundle `NoopLiteTests`, hosted by the app, run on the iOS Simulator in CI.
   `Support/FakeStrap.swift` replays `Resources/*.json` captures (`{"hex","char","ts_ms"}`) over the
   transport seam into a temp `WhoopStore`.

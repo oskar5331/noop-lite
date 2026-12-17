@@ -56,7 +56,7 @@ struct DebugToolsSections: View {
             } header: {
                 Text("Debug")
             } footer: {
-                Text("Tap Mark the moment something happens (for example when the strap buzzes), so the log lines up with what you felt.")
+                Text("Tap Mark the moment something happens.")
             }
 
             Section {
@@ -78,8 +78,6 @@ struct DebugToolsSections: View {
                 }
             } header: {
                 Text("Test steps")
-            } footer: {
-                Text("End the test with how it went. Copy then takes just this test.")
             }
 
             Section {
@@ -88,7 +86,7 @@ struct DebugToolsSections: View {
                 Toggle("Buzz strap to confirm", isOn: Binding(get: { model.confirmBuzz },
                                                               set: { model.confirmBuzz = $0 }))
             } footer: {
-                Text("Verbose stays on until you turn it off. Confirm buzz gives one short buzz when a mark, test step or alarm change from the phone reaches the strap; leave it off during buzz tests.")
+                Text("Leave confirm buzz off during buzz tests.")
             }
 
             Section {
@@ -112,8 +110,7 @@ struct DebugToolsSections: View {
                                    value: "\(ByteCountFormatter.string(fromByteCount: Int64(stats.bytes), countStyle: .file)), \(stats.sessions) sessions")
                 }
             } footer: {
-                Text(copied ? "Copied: the running test, or the last 30 minutes. Share the file for everything."
-                     : "Logs stay on this phone until you share them. Serials and Bluetooth addresses are masked.")
+                Text(copied ? "Copied the running test, or the last 30 minutes." : "Serials and Bluetooth addresses are masked.")
             }
         }
     }
