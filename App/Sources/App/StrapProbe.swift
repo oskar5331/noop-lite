@@ -17,13 +17,15 @@ enum StrapProbe {
     /// Minutes ahead the test alarm is armed.
     static let testAlarmLeadMinutes = 2
 
-    /// The test alarm's fire time: `lead` minutes from `now`, on a whole minute so it is easy to watch.
-    static func testAlarmDate(now: Date = Date(), leadMinutes: Int = testAlarmLeadMinutes,
-                              calendar: Calendar = .current) -> Date {
-        let ahead = now.addingTimeInterval(TimeInterval(max(1, leadMinutes) * 60))
-        let comps = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: ahead)
-        return calendar.date(from: comps) ?? ahead
+    /// The test alarm's fire time: a full `lead` minutes after `now`, rounded up to the next whole second
+    /// (the strap compares whole seconds). It used to truncate to the minute, so a tap at 03:38:44 fired
+    /// at 03:40:00, 76 s later instead of 2 minutes (Oskar's log, 2026-12-17).
+    static func testAlarmDate(now: Date = Date(), leadMinutes: Int = testAlarmLeadMinutes) -> Date {
+        let ahead = now.timeIntervalSince1970 + TimeInterval(max(1, leadMinutes) * secondsPerMinute)
+        return Date(timeIntervalSince1970: ahead.rounded(.up))
     }
+
+    static let secondsPerMinute = 60
 }
 
 @MainActor
@@ -60,7 +62,60 @@ extension AppModel {
     /// Put the strap back on the user's daily alarm setting (arm it, or disarm if it is off).
     func probeRestoreDailyAlarm() {
         live.append(log: Self.stamped("Probe: restoring the daily alarm setting"))
+        cancelSlotTest()
         applySmartAlarm()
         confirmToStrap("daily alarm restored")
+    }
+}
+
+@MainActor
+extension AppModel {
+    /// Alarm slots test: clears every alarm on the strap (including the daily one), then arms the plan's
+    /// slots. The active-until flag keeps the daily alarm logic from wiping them while the test runs.
+    func probeRunSlotTest(_ kind: AlarmSlotTestKind) {
+        let plan = AlarmSlotTestPlan.make(kind, now: Date())
+        live.append(log: Self.stamped("Probe: slot test \(kind.name) start"))
+        ble.disableStrapAlarm()
+        slotTestActiveUntil = plan.endDate
+        for step in plan.steps {
+            let time = Self.logTimeFormatter.string(from: step.fireAt)
+            live.append(log: Self.stamped(
+                "Probe: slot test plan: slot \(step.slotId) at \(time), \(step.pattern.name) (\(step.label))"))
+            ble.armStrapAlarmSlot(step.slotId, at: step.fireAt, pattern: step.pattern, label: step.label)
+        }
+        live.append(log: Self.stamped(
+            "Probe: slot test \(kind.name) running until \(Self.logTimeFormatter.string(from: plan.endDate))"))
+        scheduleSlotTestExpiry(at: plan.endDate)
+        confirmToStrap("slot test armed")
+    }
+
+    /// Ends the slot test: clears the flag, clears all strap alarms, then restores the daily alarm.
+    func probeEndSlotTest() {
+        live.append(log: Self.stamped("Probe: slot test end, restoring the daily alarm"))
+        cancelSlotTest()
+        ble.disableStrapAlarm()
+        applySmartAlarm()
+    }
+
+    /// Puts the daily alarm back once the test window has passed, in case End test is never tapped.
+    private func scheduleSlotTestExpiry(at end: Date) {
+        slotTestEndTimer?.invalidate()
+        let timer = Timer(fire: end.addingTimeInterval(AlarmSlotTestPlan.expiryMarginSeconds), interval: 0,
+                          repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.live.append(log: Self.stamped("Probe: slot test window over, restoring the daily alarm"))
+                self.cancelSlotTest()
+                self.applySmartAlarm()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        slotTestEndTimer = timer
+    }
+
+    private func cancelSlotTest() {
+        slotTestEndTimer?.invalidate()
+        slotTestEndTimer = nil
+        slotTestActiveUntil = nil
     }
 }
