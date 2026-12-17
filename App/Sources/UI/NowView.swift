@@ -36,6 +36,8 @@ struct NowView: View {
                     .accessibilityElement(children: .combine)
                 }
 
+                LiveSection()
+
                 Section("Strap") {
                     LabeledContent("Battery", value: batteryText)
                     LabeledContent("Worn", value: live.connected ? (live.worn ? "On wrist" : "Off wrist") : "--")
@@ -60,8 +62,6 @@ struct NowView: View {
                 }
             }
             .navigationTitle("Now")
-            .onAppear { model.ble.startRealtime() }
-            .onDisappear { model.ble.stopRealtime() }
         }
     }
 
