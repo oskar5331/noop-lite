@@ -6,6 +6,8 @@ struct EffectExplorerSection: View {
     @EnvironmentObject private var model: AppModel
     @State private var steps: [HapticStep] = [.effect(plainBuzzEffect)]
     @State private var confirmArm = false
+    @State private var plays = 1
+    @State private var loopAlarm = true
 
     /// The plain buzz, the only effect used so far.
     private static let plainBuzzEffect: UInt8 = 47
@@ -19,6 +21,8 @@ struct EffectExplorerSection: View {
     private static let strongClickEffect: UInt8 = 1
     /// Gap long enough to feel clicks as separate taps.
     private static let clickGapMs = 300
+    /// Play repeat range; the cap is the most plays proven safe on a 5.0.
+    private static let playsRange = 1...MaverickHaptics.customBuzzMaxPlays
 
     private static let presets: [(label: String, steps: [HapticStep])] = [
         ("Buzz", [.effect(plainBuzzEffect)]),
@@ -42,13 +46,15 @@ struct EffectExplorerSection: View {
             ForEach(Self.presets, id: \.label) { preset in
                 Button(preset.label) { steps = preset.steps }
             }
-            Button("Play") { model.probeEffectPlay(steps) }
+            Stepper("Plays \u{00D7}\(plays)", value: $plays, in: Self.playsRange)
+            Button("Play") { model.probeEffectPlay(steps, plays: plays) }
                 .disabled(HapticStepEncoder.isEmpty(steps))
+            Toggle("Alarm loops 30 s", isOn: $loopAlarm)
             Button("Arm as alarm in \(StrapProbe.testAlarmLeadMinutes) min") { confirmArm = true }
                 .disabled(HapticStepEncoder.isEmpty(steps))
                 .confirmationDialog("Replace the alarm on the strap?", isPresented: $confirmArm,
                                     titleVisibility: .visible) {
-                    Button("Arm effect alarm") { model.probeEffectArmAsAlarm(steps) }
+                    Button("Arm effect alarm") { model.probeEffectArmAsAlarm(steps, loops: loopAlarm) }
                 } message: {
                     Text("This replaces your strap alarms until the test ends. Undo: End test in Alarm slots.")
                 }

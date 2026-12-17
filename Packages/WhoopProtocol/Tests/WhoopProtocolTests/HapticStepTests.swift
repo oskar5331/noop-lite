@@ -50,6 +50,24 @@ final class HapticStepTests: XCTestCase {
         XCTAssertEqual(MaverickHaptics.customBuzz(steps: [.effect(47)]).count, 12)
     }
 
+    func testCustomBuzzPlaysMapToOverallLoopAndClamp() {
+        let cases: [(plays: Int, loop: UInt8)] = [(1, 0), (5, 4), (0, 0), (-3, 0), (6, 4), (100, 4)]
+        for item in cases {
+            let body = MaverickHaptics.customBuzz(steps: [.effect(47)], plays: item.plays)
+            XCTAssertEqual(body.count, 12)
+            XCTAssertEqual(body.last, item.loop, "plays \(item.plays)")
+        }
+    }
+
+    func testLoopingCustomAlarmUsesProvenRepeatsAndDuration() {
+        let looped = AlarmHapticPattern.custom(steps: [.effect(47)], loops: true)
+        XCTAssertEqual(looped.repeats, 7)
+        let body = AlarmPayload.setAlarmRev4(wakeEpochMs: 1_700_000_000_000, alarmId: 6, pattern: looped)
+        XCTAssertEqual(body[18], 7)
+        XCTAssertEqual(body[19], 30)
+        XCTAssertEqual(AlarmHapticPattern.custom(steps: [.effect(47)], loops: false).repeats, 0)
+    }
+
     func testCustomAlarmPatternHasNoRepeatsOrCrescendo() {
         let pattern = AlarmHapticPattern.custom(steps: [.effect(14), .pause(ms: 300), .effect(14)])
         XCTAssertEqual(pattern.effects, [14, 158, 14, 0, 0, 0, 0, 0])
