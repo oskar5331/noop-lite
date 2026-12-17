@@ -2,21 +2,17 @@ import XCTest
 @testable import NoopLite
 
 final class StrapProbeTests: XCTestCase {
-    private var utc: Calendar {
-        var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c
-    }
-
-    func testTestAlarmLandsOnAWholeMinuteTwoMinutesAhead() {
-        let now = Date(timeIntervalSince1970: 1_700_000_000 + 37)   // 22:13:57 UTC
-        let when = StrapProbe.testAlarmDate(now: now, calendar: utc)
-        XCTAssertEqual(when.timeIntervalSince1970.truncatingRemainder(dividingBy: 60), 0)
-        XCTAssertGreaterThan(when, now.addingTimeInterval(60))
-        XCTAssertLessThanOrEqual(when, now.addingTimeInterval(120))
+    func testTestAlarmFiresAFullTwoMinutesAfterTheTap() {
+        let now = Date(timeIntervalSince1970: 1_797_471_524.5)   // 03:38:44.5 Tallinn, the reported tap
+        let when = StrapProbe.testAlarmDate(now: now)
+        XCTAssertEqual(when.timeIntervalSince1970, 1_797_471_645)   // 03:40:45, not 03:40:00
+        XCTAssertGreaterThanOrEqual(when.timeIntervalSince(now), 120)
+        XCTAssertLessThan(when.timeIntervalSince(now), 121)
     }
 
     func testLeadIsAtLeastOneMinute() {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
-        XCTAssertGreaterThan(StrapProbe.testAlarmDate(now: now, leadMinutes: 0, calendar: utc), now)
+        XCTAssertEqual(StrapProbe.testAlarmDate(now: now, leadMinutes: 0), now.addingTimeInterval(60))
     }
 
     func testBuzzChoicesNeverExceedTheCap() {

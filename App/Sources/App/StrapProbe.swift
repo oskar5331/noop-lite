@@ -17,13 +17,15 @@ enum StrapProbe {
     /// Minutes ahead the test alarm is armed.
     static let testAlarmLeadMinutes = 2
 
-    /// The test alarm's fire time: `lead` minutes from `now`, on a whole minute so it is easy to watch.
-    static func testAlarmDate(now: Date = Date(), leadMinutes: Int = testAlarmLeadMinutes,
-                              calendar: Calendar = .current) -> Date {
-        let ahead = now.addingTimeInterval(TimeInterval(max(1, leadMinutes) * 60))
-        let comps = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: ahead)
-        return calendar.date(from: comps) ?? ahead
+    /// The test alarm's fire time: a full `lead` minutes after `now`, rounded up to the next whole second
+    /// (the strap compares whole seconds). It used to truncate to the minute, so a tap at 03:38:44 fired
+    /// at 03:40:00, 76 s later instead of 2 minutes (Oskar's log, 2026-12-17).
+    static func testAlarmDate(now: Date = Date(), leadMinutes: Int = testAlarmLeadMinutes) -> Date {
+        let ahead = now.timeIntervalSince1970 + TimeInterval(max(1, leadMinutes) * secondsPerMinute)
+        return Date(timeIntervalSince1970: ahead.rounded(.up))
     }
+
+    static let secondsPerMinute = 60
 }
 
 @MainActor
