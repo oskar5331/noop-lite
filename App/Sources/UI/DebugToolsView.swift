@@ -2,6 +2,19 @@ import SwiftUI
 import UIKit
 import DebugLog
 
+/// Strap test → Tools → Debug log: the debug sections on their own grouped-list screen.
+struct DebugToolsView: View {
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        List { DebugToolsSections() }
+            .groupedList()
+            .navigationTitle("Debug log")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(theme.bg, for: .navigationBar)
+    }
+}
+
 /// Strap test → Debug: markers, test steps, notes, detail level, share/copy/clear and bug report.
 /// Everything here writes only the debug log folder; it never changes how the strap is handled.
 struct DebugToolsSections: View {
@@ -21,101 +34,112 @@ struct DebugToolsSections: View {
 
     var body: some View {
         Group {
-            Section {
-                Button {
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                    model.debugMark()
-                } label: {
-                    Label("Mark", systemImage: "flag.fill").frame(maxWidth: .infinity)
+            markSection
+            testSection
+            optionsSection
+            filesSection
+        }
+    }
+
+    private var markSection: some View {
+        Section {
+            Button {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                model.debugMark()
+            } label: {
+                Label("Mark", systemImage: "flag.fill").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.primary)
+            // Presentations hang off concrete rows, not the Group: on a Group inside a List they are
+            // copied onto every section (Oskar's 2026-12-17 log had no NOTE lines after using notes).
+            .onAppear {
+                verbose = model.debugLogger?.verbose ?? false
+                openTest = model.debugLogger?.openTestName
+                stats = model.debugLogger?.stats()
+            }
+            ActionRow(title: "Add note…") { noteText = ""; showNote = true }
+                .alert("Add note", isPresented: $showNote) {
+                    TextField("What happened?", text: $noteText)
+                    Button("Save") { model.debugNote(noteText) }
+                    Button("Cancel", role: .cancel) {}
                 }
-                .buttonStyle(.borderedProminent)
-                // Presentations hang off concrete rows, not the Group: on a Group inside a Form they are
-                // copied onto every section (Oskar's 2026-12-17 log had no NOTE lines after using notes).
-                .onAppear {
-                    verbose = model.debugLogger?.verbose ?? false
-                    openTest = model.debugLogger?.openTestName
-                    stats = model.debugLogger?.stats()
-                }
-                Button("Add note…") { noteText = ""; showNote = true }
-                    .alert("Add note", isPresented: $showNote) {
-                        TextField("What happened?", text: $noteText)
-                        Button("Save") { model.debugNote(noteText) }
-                        Button("Cancel", role: .cancel) {}
-                    }
-                Button {
-                    bugText = ""; showBug = true
-                } label: {
-                    Label("Capture bug report", systemImage: "ladybug")
-                }
+            ActionRow(title: "Capture bug report") { bugText = ""; showBug = true }
                 .disabled(busy)
                 .alert("Capture bug report", isPresented: $showBug) {
                     TextField("What happened? (optional)", text: $bugText)
                     Button("Share") { share(bug: bugText) }
                     Button("Cancel", role: .cancel) {}
                 }
-            } header: {
-                Text("Debug")
-            } footer: {
-                Text("Tap Mark the moment something happens (for example when the strap buzzes), so the log lines up with what you felt.")
-            }
-
-            Section {
-                if let openTest {
-                    LabeledContent("Running", value: openTest)
-                    HStack {
-                        Button("OK") { end("ok") }.buttonStyle(.bordered)
-                        Button("Fail") { end("fail") }.buttonStyle(.bordered)
-                        Button("Unsure") { end("unsure") }.buttonStyle(.bordered)
-                    }
-                } else {
-                    Picker("Test", selection: $testName) {
-                        ForEach(AppModel.debugTestPresets, id: \.self) { Text($0) }
-                    }
-                    Button("Start test") {
-                        model.debugStartTest(testName)
-                        openTest = testName
-                    }
-                }
-            } header: {
-                Text("Test steps")
-            } footer: {
-                Text("End the test with how it went. Copy then takes just this test.")
-            }
-
-            Section {
-                Toggle("Verbose (full frame bytes)", isOn: $verbose)
-                    .onChange(of: verbose) { _, on in model.debugLogger?.verbose = on }
-                Toggle("Buzz strap to confirm", isOn: Binding(get: { model.confirmBuzz },
-                                                              set: { model.confirmBuzz = $0 }))
-            } footer: {
-                Text("Verbose stays on until you turn it off. Confirm buzz gives one short buzz when a mark, test step or alarm change from the phone reaches the strap; leave it off during buzz tests.")
-            }
-
-            Section {
-                Button("Copy to clipboard") {
-                    UIPasteboard.general.string = model.debugLogger?.clipboardText()
-                    copied = true
-                }
-                Button("Share log file") { share(bug: nil) }.disabled(busy)
-                    .sheet(item: $shareFile) { f in ActivitySheet(items: [f.url]) }
-                Button("Clear debug logs", role: .destructive) { confirmClear = true }
-                    .confirmationDialog("Clear debug logs?", isPresented: $confirmClear, titleVisibility: .visible) {
-                        Button("Clear", role: .destructive) {
-                            model.debugLogger?.clearAll()
-                            stats = model.debugLogger?.stats()
-                        }
-                    } message: {
-                        Text("Deletes debug logs only. Your health data is not affected.")
-                    }
-                if let stats {
-                    LabeledContent("Logs on device",
-                                   value: "\(ByteCountFormatter.string(fromByteCount: Int64(stats.bytes), countStyle: .file)), \(stats.sessions) sessions")
-                }
-            } footer: {
-                Text(copied ? "Copied: the running test, or the last 30 minutes. Share the file for everything."
-                     : "Logs stay on this phone until you share them. Serials and Bluetooth addresses are masked.")
-            }
+        } header: {
+            GroupHeader("Debug")
+        } footer: {
+            GroupFooter("Tap Mark the moment something happens.")
         }
+        .groupedRows()
+    }
+
+    private var testSection: some View {
+        Section {
+            if let openTest {
+                ValueRow(label: "Running", value: openTest)
+                HStack(spacing: ThemeSpace.s2) {
+                    Button("OK") { end("ok") }.buttonStyle(.secondary)
+                    Button("Fail") { end("fail") }.buttonStyle(.secondary)
+                    Button("Unsure") { end("unsure") }.buttonStyle(.secondary)
+                }
+            } else {
+                Picker("Test", selection: $testName) {
+                    ForEach(AppModel.debugTestPresets, id: \.self) { Text($0) }
+                }
+                ActionRow(title: "Start test") {
+                    model.debugStartTest(testName)
+                    openTest = testName
+                }
+            }
+        } header: {
+            GroupHeader("Test steps")
+        }
+        .groupedRows()
+    }
+
+    private var optionsSection: some View {
+        Section {
+            Toggle("Verbose (full frame bytes)", isOn: $verbose)
+                .onChange(of: verbose) { _, on in model.debugLogger?.verbose = on }
+            Toggle("Buzz strap to confirm", isOn: Binding(get: { model.confirmBuzz },
+                                                          set: { model.confirmBuzz = $0 }))
+        } footer: {
+            GroupFooter("Leave confirm buzz off during buzz tests.")
+        }
+        .groupedRows()
+    }
+
+    private var filesSection: some View {
+        Section {
+            ActionRow(title: "Copy to clipboard") {
+                UIPasteboard.general.string = model.debugLogger?.clipboardText()
+                copied = true
+            }
+            ActionRow(title: "Share log file") { share(bug: nil) }.disabled(busy)
+                .sheet(item: $shareFile) { f in ActivitySheet(items: [f.url]) }
+            ActionRow(title: "Clear debug logs", destructive: true) { confirmClear = true }
+                .confirmationDialog("Clear debug logs?", isPresented: $confirmClear, titleVisibility: .visible) {
+                    Button("Clear", role: .destructive) {
+                        model.debugLogger?.clearAll()
+                        stats = model.debugLogger?.stats()
+                    }
+                } message: {
+                    Text("Deletes debug logs only. Your health data is not affected.")
+                }
+            if let stats {
+                ValueRow(label: "Logs on device",
+                         value: "\(ByteCountFormatter.string(fromByteCount: Int64(stats.bytes), countStyle: .file)), \(stats.sessions) sessions")
+            }
+        } footer: {
+            GroupFooter(copied ? "Copied: the running test, or the last 30 minutes. Share the file for everything."
+                        : "Logs stay on this phone until you share them. Serials and Bluetooth addresses are masked.")
+        }
+        .groupedRows()
     }
 
     private func end(_ result: String) {

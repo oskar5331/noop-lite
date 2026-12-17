@@ -69,7 +69,16 @@ and the more it must be covered by a `swift test` that needs no app, strap or Co
   - `Data/` — `Repository` (per-night reads + CSV/JSON export), `NightMetrics` (pure sleep / resting
     HR / RMSSD math), `DeviceRegistry`.
   - `App/` — `AppModel` (owns LiveState, BLEManager, Repository; strap model and alarm settings) and
-    the `@main` app. `UI/` — three SwiftUI tabs: Now, History, Settings.
+    the `@main` app. `UI/` — the "Glance" design: three horizontally paged screens (Now, Night,
+    Alarm) with page dots in `RootView`; Settings is a sheet behind the gear, Live (HR graph, HRV,
+    motion) a sheet behind the pulse button on Now. Look and feel come from the "noop-lite CVI" design
+    system: `UI/Theme/` (tokens, see the Theme rule below) and the 11 CVI components in `UI/Components/`
+    (StatusLine, TrackerRing, Tile, GroupedList, Toggle, SegmentedControl, Button, DayChips, PageDots,
+    ResultChip, EventLog). Pure screen logic (ring progress, alarm days, 7-night series, Live ranges,
+    appearance) is in `App/GlanceLogic.swift`, tested by `AppTests/GlanceLogicTests`. The Live graph's
+    data path (`LiveState.hrSession` 1 Hz session buffer → `Data/LivePlot.swift` axes and smoothing →
+    `Data/SqueezeAxis.swift` for the Squeezed range) is tested by `AppTests/SqueezeAxisTests`.
+    App icon: `App/Resources/Assets.xcassets`.
 - `AppTests/` — XCTest bundle `NoopLiteTests`, hosted by the app, run on the iOS Simulator in CI.
   `Support/FakeStrap.swift` replays `Resources/*.json` captures (`{"hex","char","ts_ms"}`) over the
   transport seam into a temp `WhoopStore`.
@@ -83,6 +92,14 @@ and the more it must be covered by a `swift test` that needs no app, strap or Co
 - Bluetooth connect / bond / reconnect / backfill logic encodes many field-found bugs. When trimming,
   remove whole features; never "simplify" retry, watchdog or bond handling.
 - Package tests must pass before every commit.
+- **Theme / tokens.** `App/Resources/Theme/tokens.json` (copied from the CVI design system) is the
+  only source of colours, type, spacing, radii and sizes. `tools/gen-theme/gen_theme.py` generates
+  `UI/Theme/ThemeTokens.swift` and `UI/Theme/Theme.generated.swift` from it: never edit those by hand;
+  change tokens.json and rerun the script (`--check` reports drift; `AppTests/ThemeTokensTests` fails on
+  it too). Views read roles only (`@Environment(\.theme)`, `ThemeSpace`, `ThemeRadius`, `ThemeSize`,
+  `.textStyle(ThemeType.…)`, `ComponentMetrics` for component sizes the tokens don't cover): no colour,
+  hex or size literal in `App/Sources/UI` outside `UI/Theme` (`tools/gen-theme/check-ui-literals.sh`).
+  A new theme is one more column of values in tokens.json plus a `ThemeChoice` case.
 - Subagents: Opus at most, never Fable. Use as few agents as the work allows.
 - Everything here is under PolyForm Noncommercial 1.0.0 (inherited). Keep LICENSE, NOTICE and
   ATTRIBUTION.md intact.

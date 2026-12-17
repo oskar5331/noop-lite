@@ -17,6 +17,10 @@ public struct NightSummary: Identifiable, Equatable, Codable {
     public let hrvRmssd: Double?
     public let hrSamples: Int
     public let rrIntervals: Int
+    /// First and last asleep second (unix, from `NightMetrics.sleepSpan`); nil without sleep state.
+    /// Read by the Night screen for the sleep / wake times.
+    public var sleepStart: Int? = nil
+    public var sleepEnd: Int? = nil
 
     public var id: String { day }
 }
@@ -107,11 +111,13 @@ public enum NightMetrics {
     public static func summarize(day: String, window: (start: Int, end: Int),
                                  hr: [HRSample], rr: [RRInterval],
                                  sleep: [SleepStateSample]) -> NightSummary {
-        let span = sleepSpan(sleep) ?? window
+        let asleep = sleepSpan(sleep)
+        let span = asleep ?? window
         let hrIn = hr.filter { $0.ts >= span.start && $0.ts < span.end }
         let rrIn = rr.filter { $0.ts >= span.start && $0.ts < span.end }
         return NightSummary(day: day, windowStart: window.start, windowEnd: window.end,
                             sleepSeconds: sleepSeconds(sleep), restingHR: restingHR(hrIn),
-                            hrvRmssd: rmssd(rrIn), hrSamples: hr.count, rrIntervals: rr.count)
+                            hrvRmssd: rmssd(rrIn), hrSamples: hr.count, rrIntervals: rr.count,
+                            sleepStart: asleep?.start, sleepEnd: asleep?.end)
     }
 }

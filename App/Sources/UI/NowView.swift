@@ -1,79 +1,59 @@
 import SwiftUI
 
-/// Connection state, live heart rate, battery, wear state, last sync and "Sync now".
+/// Now: live heart rate inside the tracker ring, strap state on top, Wear and Synced tiles below.
 struct NowView: View {
+    @Environment(\.theme) private var theme
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var live: LiveState
+    @EnvironmentObject private var repo: Repository
+    let onSettings: () -> Void
+    let onLive: () -> Void
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    HStack {
-                        Circle()
-                            .fill(live.connectionStatusIsActive ? Color.green
-                                  : (live.connectionStatusIsIdle ? Color.orange : Color.secondary))
-                            .frame(width: 10, height: 10)
-                        Text(live.connectionStatusLabel)
-                        Spacer()
-                        if live.backfilling { ProgressView() }
-                    }
-                    if let hint = live.pairingHint {
-                        Text(hint).font(.footnote).foregroundStyle(.orange)
-                    }
-                    if let err = live.lastSyncError {
-                        Text(err).font(.footnote).foregroundStyle(.red)
-                    }
+        VStack(spacing: 0) {
+            StatusLine(onSettings: onSettings) { status }
+            Spacer(minLength: ThemeSpace.s3)
+            VStack(spacing: ThemeSpace.s6) {
+                TrackerRing(fraction: model.ringTracker == .none ? nil : ringState.fraction,
+                            heartRate: live.heartRate, isLive: live.connected && live.heartRate != nil,
+                            onPulse: onLive)
+                if let caption = ringState.caption {
+                    Text(caption)
+                        .textStyle(ThemeType.callout)
+                        .foregroundStyle(theme.inkMuted)
+                        .monospacedDigit()
                 }
-
-                Section("Heart rate") {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(live.heartRate.map(String.init) ?? "--")
-                            .font(.system(size: 56, weight: .semibold, design: .rounded))
-                            .monospacedDigit()
-                        Text("bpm").foregroundStyle(.secondary)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-
-                LiveSection()
-
-                Section("Strap") {
-                    LabeledContent("Battery", value: batteryText)
-                    LabeledContent("Worn", value: live.connected ? (live.worn ? "On wrist" : "Off wrist") : "--")
-                    LabeledContent("Last sync", value: lastSyncText)
-                    if let fw = live.strapFirmware { LabeledContent("Firmware", value: fw) }
-                }
-
-                Section {
-                    Button {
-                        model.syncNow()
-                    } label: {
-                        Label(live.backfilling ? "Syncing…" : "Sync now", systemImage: "arrow.triangle.2.circlepath")
-                    }
-                    .disabled(!live.connected || live.backfilling)
-                    if !live.connected {
-                        Button {
-                            model.scan()
-                        } label: {
-                            Label("Connect", systemImage: "antenna.radiowaves.left.and.right")
-                        }
-                    }
-                }
+                tiles
             }
-            .navigationTitle("Now")
+            .padding(.horizontal, ThemeSpace.s5)
+            Spacer(minLength: ThemeSpace.s3)
+        }
+        .task { await repo.refreshCoverage() }
+    }
+
+    @ViewBuilder private var status: some View {
+        StatusDot(color: live.connectionStatusIsActive ? theme.accent
+                  : (live.connectionStatusIsIdle ? theme.warning : theme.inkFaint))
+        Text("WHOOP 5.0 · \(GlanceText.link(connected: live.connected, encryptedBond: live.encryptedBond))")
+        if let pct = live.batteryPct {
+            StatusSeparator()
+            Image(systemName: live.charging == true ? "battery.100percent.bolt" : GlanceText.batterySymbol(pct))
+                .font(.system(size: ComponentMetrics.statusGlyph))
+            Text("\(Int(pct.rounded()))%").monospacedDigit()
         }
     }
 
-    private var batteryText: String {
-        guard let pct = live.batteryPct else { return "--" }
-        let charging = live.charging == true ? " · charging" : ""
-        return "\(Int(pct.rounded()))%\(charging)"
+    private var ringState: (fraction: Double, caption: String?) {
+        RingProgress.ring(for: model.ringTracker, steps: repo.stepsToday, stepGoal: model.stepGoal,
+                          batteryPct: live.batteryPct, coveragePct: repo.todayCoverage?.percent)
     }
 
-    private var lastSyncText: String {
-        guard let t = live.lastSyncedAt else { return "Never" }
-        let d = Date(timeIntervalSince1970: t)
-        return d.formatted(.relative(presentation: .named))
+    private var tiles: some View {
+        HStack(spacing: ThemeSpace.s3) {
+            Tile(label: "Wear", value: live.connected ? (live.worn ? "On wrist" : "Off wrist") : "--")
+            TimelineView(.periodic(from: .now, by: GlanceText.syncedRefreshSeconds)) { ctx in
+                Tile(label: "Synced", value: GlanceText.ago(live.lastSyncedAt, now: ctx.date))
+            }
+        }
     }
 }

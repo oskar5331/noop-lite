@@ -1,0 +1,92 @@
+import Foundation
+
+/// Component dimensions from the CVI component docs and previews that tokens.json has no token for
+/// (page-dot pill, switch, chip height, chart heights). Kept here, next to the generated tokens, so
+/// views and components hold no size literals. Values that do have a token are derived from it.
+enum ComponentMetrics {
+    // StatusLine
+    /// Connection dot on status lines.
+    static let statusDot: CGFloat = 8
+    /// Glyph size inside a 44 pt round icon button (gear, close, pulse).
+    static let iconGlyph: CGFloat = 20
+    /// Battery glyph beside the percent on the status line.
+    static let statusGlyph: CGFloat = 13
+
+    // PageDots
+    /// Current page: an accent pill this wide.
+    static let pageDotActiveWidth: CGFloat = 22
+    /// Other pages: a dot this size (also the pill height).
+    static let pageDot: CGFloat = 6
+    /// Each dot with its label is one target at least this wide.
+    static let pageDotTargetWidth: CGFloat = 72
+
+    // Toggle (51 × 31 switch, 27 pt knob, 2 pt inset)
+    static let toggleWidth: CGFloat = 51
+    static let toggleHeight: CGFloat = 31
+    static let toggleInset: CGFloat = 2
+    static var toggleKnob: CGFloat { toggleHeight - 2 * toggleInset }
+
+    // SegmentedControl
+    /// Segment height; the track adds `ThemeSpace.s1` padding around it.
+    static let segmentHeight: CGFloat = 40
+
+    // Button
+    /// Primary and secondary button height.
+    static let buttonHeight: CGFloat = 50
+    /// Hairline around secondary buttons and unselected day chips, and between list rows.
+    static let hairline: CGFloat = 1
+
+    // ResultChip
+    static let chipHeight: CGFloat = 28
+    /// Horizontal padding inside a chip.
+    static let chipPadding: CGFloat = 10
+    /// Glyph inside a chip.
+    static let chipGlyph: CGFloat = 12
+
+    // TrackerRing
+    /// The ring is drawn inside the 300 pt frame at radius 128 (the CVI preview's geometry).
+    static var ringInset: CGFloat { ThemeSize.ringSize / 2 - 128 - ThemeSize.ringStroke / 2 }
+    /// Width of the heart rate stack inside the ring.
+    static let ringContentWidth: CGFloat = 220
+
+    // Strap test check rows
+    /// A check row (title over a status line, chip, run button) is taller than a plain row.
+    static let checkRowHeight: CGFloat = 64
+
+    // Charts
+    static let liveChartHeight: CGFloat = 180
+    static let motionChartHeight: CGFloat = 48
+    static let weekChartHeight: CGFloat = 110
+    static let sparklineHeight: CGFloat = 32
+    /// Line width of the heart rate and sparkline strokes.
+    static let chartLine: CGFloat = 2
+    /// The newest point's dot on a sparkline (Charts symbol area).
+    static let sparklineDotArea: CGFloat = 40
+    /// Width ratio of a bar in the 7-night chart.
+    static let weekBarRatio: CGFloat = 0.82
+    /// Corner radius of a bar in the 7-night chart.
+    static var weekBarRadius: CGFloat { ThemeSpace.s1 }
+    /// Disabled controls are drawn at this opacity.
+    static let disabledOpacity: Double = 0.5
+}
+
+extension ComponentMetrics {
+    /// Opacity of a button while pressed.
+    static let pressedOpacity: Double = 0.75
+    /// Tile values may shrink to this scale to fit one line.
+    static let valueMinScale: CGFloat = 0.7
+    /// Display numbers may shrink to this scale to fit.
+    static let displayMinScale: CGFloat = 0.5
+    /// Night card metrics may shrink to this scale.
+    static let metricMinScale: CGFloat = 0.6
+    static let ringAnimationSeconds: Double = 0.4
+    static let toggleAnimationSeconds: Double = 0.2
+    static let pageAnimationSeconds: Double = 0.25
+}
+
+extension ComponentMetrics {
+    /// The wake-time wheel sheet.
+    static let timeSheetHeight: CGFloat = 300
+    /// Chart width used before the Live graph card has been measured.
+    static var defaultChartWidth: CGFloat { ThemeSize.screenWidth - 2 * ThemeSpace.s5 - 2 * ThemeSpace.s4 }
+}
