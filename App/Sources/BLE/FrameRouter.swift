@@ -753,7 +753,15 @@ public final class FrameRouter {
     private func appendStrapConsole(_ parsed: ParsedFrame) {
         guard parsed.typeName == "CONSOLE_LOGS",
               let txt = parsed.parsed["log"]?.stringValue, !txt.isEmpty else { return }
-        state.append(log: "strap: \(String(txt.prefix(300)))")
+        // The strap's own batch time travels with the text: console lines reach the phone in history
+        // bursts, often a minute or more after the strap wrote them (debug log prints both times).
+        if let unix = parsed.parsed["unix"]?.intValue, unix > 1_600_000_000 {
+            let sub = parsed.parsed["subsec"]?.intValue ?? 0
+            let t = Double(unix) + (sub < 32768 ? Double(sub) / 32768 : 0)
+            state.append(log: "strap@\(String(format: "%.3f", t)): \(String(txt.prefix(300)))")
+        } else {
+            state.append(log: "strap: \(String(txt.prefix(300)))")
+        }
     }
 
     func dispatchLiveGestureIfFresh(frame: [UInt8], now: Int = Int(Date().timeIntervalSince1970)) {

@@ -30,6 +30,13 @@ final class LogLineTests: XCTestCase {
         XCTAssertEqual(LogLine.classify("USER MARK #1").0, .user)
         XCTAssertEqual(LogLine.classify("USER MARK #1").1, "MARK #1")
         XCTAssertEqual(LogLine.classify("something else").0, .app)
+        XCTAssertEqual(LogLine.classify("[1:2:3] Probe: DOUBLE_TAP received (#1)").0, .app)
+        XCTAssertEqual(LogLine.classify("[01:02:03] Probe: DOUBLE_TAP received (#1)").0, .state)
+        let fw = LogLine.classify("strap@1797466645.500: 24, 4793859: HAPTICS: Sequence fired.\n")
+        XCTAssertEqual(fw.0, .firmware)
+        let (t, body) = LogLine.splitStrapTime(fw.1)
+        XCTAssertEqual(t, 1797466645.5)
+        XCTAssertEqual(body, "24, 4793859: HAPTICS: Sequence fired.\n")
         XCTAssertEqual(LogLine.classify("[ab:cd:ef] x").1, "[ab:cd:ef] x")
     }
 
@@ -60,6 +67,14 @@ final class ConsoleReassemblerTests: XCTestCase {
         XCTAssertEqual(r.feed("0123456789abcdefXYZ", now: 1), ["0123456789abcdefXYZ [partial]"])
         XCTAssertEqual(r.feed("tail", now: 2), [])
         XCTAssertEqual(r.flushAll(), ["tail [partial]"])
+    }
+
+    func testLinesKeepTheTagOfTheFragmentTheyStartedIn() {
+        var r = ConsoleReassembler()
+        let a = r.feedTagged("one\ntw", now: 0, tag: "A")
+        let b = r.feedTagged("o\nthree\n", now: 1, tag: "B")
+        XCTAssertEqual(a.map(\.line), ["one"]); XCTAssertEqual(a.map(\.tag), ["A"])
+        XCTAssertEqual(b.map(\.line), ["two", "three"]); XCTAssertEqual(b.map(\.tag), ["A", "B"])
     }
 
     func testMultibyteTextSurvivesSplitting() {
