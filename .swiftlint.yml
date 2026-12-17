@@ -31,6 +31,10 @@ included:
   - App/Sources/Data/SqueezeAxis.swift
   - App/Sources/Data/LivePlot.swift
   - App/Sources/App/GlanceLogic.swift
+  - App/Sources/Workout
+  - App/Widgets
+  - App/Shared
+  - App/Sources/App/DoubleTapNotifier.swift
   - AppTests/Support
   - AppTests/FakeStrapTests.swift
   - AppTests/AlarmSlotTestTests.swift
@@ -43,8 +47,23 @@ included:
   - AppTests/GlanceLogicTests.swift
   - AppTests/SqueezeAxisTests.swift
   - AppTests/ThemeTokensTests.swift
+  - AppTests/WorkoutSetupTests.swift
+  - AppTests/RestTimerTests.swift
+  - AppTests/ActiveWorkoutStateTests.swift
+  - AppTests/WorkoutTextTests.swift
+  - AppTests/WorkoutFactsTests.swift
+  - AppTests/DoubleTapDelayTests.swift
+  - AppTests/WorkoutRecentsTests.swift
+  - AppTests/WorkoutRealtimeTests.swift
+  - AppTests/WorkoutRecorderTests.swift
+  - AppTests/DoubleTapTestTests.swift
+  - AppTests/LiveActivityUpdatePolicyTests.swift
   - Packages/DebugLog/Sources
   - Packages/DebugLog/Tests
+
+# Upstream copy (UPSTREAM.md), inside the listed Workout directory.
+excluded:
+  - App/Sources/Workout/WorkoutCatalog.swift
 
 function_body_length:
   warning: 40

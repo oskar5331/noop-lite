@@ -433,8 +433,9 @@ public final class LiveState: ObservableObject {
     public var connectionStatusIsIdle: Bool { (!connected && bonded) || (connected && !encryptedBond) }
 
     /// Fired (live only) when the strap reports a DOUBLE_TAP gesture. Wired by AppModel to the
-    /// user's chosen action. Debounced in AppModel.
-    public var onDoubleTap: (() -> Void)?
+    /// user's chosen action. Debounced in AppModel. The argument is the strap's own event timestamp
+    /// (unix s) when the frame carried one, so the Strap test and workout marks can time the gesture.
+    public var onDoubleTap: ((Int?) -> Void)?
     /// Fired (live only) when wrist-wear changes (true = put on, false = taken off).
     public var onWristChange: ((Bool) -> Void)?
     /// Fired (live only) when the strap reports it executed its firmware alarm

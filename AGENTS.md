@@ -13,6 +13,8 @@ HRV RMSSD, sleep duration).
 Out of scope, even if upstream has it: any server, account, telemetry, crash reporting or network
 call; recovery/strain scoring models, AI coach, journals, imports, HealthKit, widgets, watch app,
 Live Activities, i18n, design systems, parity harnesses. When in doubt, leave it out.
+Scoped exception: a Live Activity is allowed only while a workout records (WidgetKit extension
+`NoopLiteWidgets`, `App/Widgets`), showing activity, bpm and elapsed time; no other widgets.
 
 One exception for experiments: the **Strap test** screen (Settings → Experiments, off by default;
 `App/Sources/App/StrapProbe.swift`, `UI/StrapTestView.swift`). It exists to confirm on a real strap
@@ -79,6 +81,8 @@ and the more it must be covered by a `swift test` that needs no app, strap or Co
     data path (`LiveState.hrSession` 1 Hz session buffer → `Data/LivePlot.swift` axes and smoothing →
     `Data/SqueezeAxis.swift` for the Squeezed range) is tested by `AppTests/SqueezeAxisTests`.
     App icon: `App/Resources/Assets.xcassets`.
+- `App/Widgets/` + `App/Shared/` — the `NoopLiteWidgets` extension (workout Live Activity only) and the
+  `WorkoutActivityAttributes` both targets compile; the app side is `App/Sources/Workout/WorkoutLiveActivity.swift`.
 - `AppTests/` — XCTest bundle `NoopLiteTests`, hosted by the app, run on the iOS Simulator in CI.
   `Support/FakeStrap.swift` replays `Resources/*.json` captures (`{"hex","char","ts_ms"}`) over the
   transport seam into a temp `WhoopStore`.

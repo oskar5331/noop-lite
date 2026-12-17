@@ -40,6 +40,12 @@ final class AppModel: ObservableObject {
     let live: LiveState
     let ble: BLEManager
     let repo: Repository
+    /// Workout recording (Phase 1) and the Strap test's double-tap delay test.
+    let workout: WorkoutRecorder
+    /// Lock Screen / Dynamic Island banner while a workout records.
+    let workoutLiveActivity: WorkoutLiveActivityController
+    let doubleTapTest: DoubleTapTest
+    private let doubleTapNotifier: DoubleTapNotifier
 
     /// The strap family the user pairs. noop-lite targets WHOOP 5.0, so that is the default.
     @Published var selectedModel: WhoopModel {
@@ -126,8 +132,18 @@ final class AppModel: ObservableObject {
 
         let live = LiveState()
         self.live = live
-        self.ble = BLEManager(state: live, deviceId: "my-whoop")
+        let ble = BLEManager(state: live, deviceId: "my-whoop")
+        self.ble = ble
         self.repo = Repository(deviceId: "my-whoop")
+        let log: (String) -> Void = { live.append(log: Self.stamped($0)) }   // also lands in the debug log
+        self.workout = WorkoutRecorder(
+            store: nil, defaults: d, deviceId: { ble.deviceId },
+            appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+            setRealtime: { ble.setWorkoutWantsRealtime($0) }, buzz: { ble.buzzStrap(loops: $0, source: "Workout") },
+            requestSync: { ble.syncNow() }, log: log)
+        self.workoutLiveActivity = WorkoutLiveActivityController(log: log)
+        self.doubleTapTest = DoubleTapTest(defaults: d)
+        self.doubleTapNotifier = DoubleTapNotifier(log: log)
         // Continuous sync is the baseline: hold the live stream open from launch (didSet doesn't run in init).
         ble.setKeepRealtimeForData(continuousSync)
 
@@ -137,7 +153,22 @@ final class AppModel: ObservableObject {
             self.repo.attach(store: store)
             self.repo.deviceId = self.ble.deviceId
             Task { await self.repo.refresh() }
+            self.workout.attach(store: store)
+            Task {   // a workout the app was killed in
+                await self.workout.resume(now: Date())
+                if self.workout.active == nil { self.workoutLiveActivity.endLeftovers() }
+            }
         }.store(in: &cancellables)
+        // Live HR drives the workout's max / rest timer; BLE notifications wake the app, so this also runs locked.
+        live.$heartRate.sink { [weak self] bpm in self?.workout.tick(now: Date(), bpm: bpm) }.store(in: &cancellables)
+        // Live Activity follows the recorder; iOS starts it only in the foreground (`enterLiveMode`).
+        // Keyed on the workout id: marks and rest timers re-publish `active` without starting anything new.
+        workout.$active.map { $0?.workoutId }.removeDuplicates().dropFirst().sink { [weak self] _ in
+            guard let self else { return }
+            guard let state = self.workout.active else { return self.workoutLiveActivity.end() }
+            self.workoutLiveActivity.start(activity: state.activity, startedAt: state.startedAt, bpm: self.workout.currentBpm)
+        }.store(in: &cancellables)
+        workout.$currentBpm.sink { [weak self] bpm in self?.workoutLiveActivity.update(bpm: bpm) }.store(in: &cancellables)
         // #1303: the strap can re-key onto its serial identity; the read side follows it.
         ble.onSerialIdentityAdopted = { [weak self] serialId in
             guard let self else { return }
@@ -164,14 +195,42 @@ final class AppModel: ObservableObject {
             self.applySmartAlarm()
         }
         // Live double-tap (FrameRouter dedups replays). Counted and logged so the Strap test screen can
-        // answer "does a 5.0 report double-tap at all?". No action is bound to it yet.
-        live.onDoubleTap = { [weak self] in
-            guard let self else { return }
-            self.doubleTapCount += 1
-            self.live.append(log: Self.stamped("Probe: DOUBLE_TAP received (#\(self.doubleTapCount) this run)"))
-        }
+        // answer "does a 5.0 report double-tap at all?"; then it marks an active workout and feeds the test.
+        live.onDoubleTap = { [weak self] strapTs in self?.handleDoubleTap(strapTs: strapTs) }
         scheduleDailySmartAlarmRearm()
         startDebugLog()
+    }
+
+    private func handleDoubleTap(strapTs: Int?) {
+        let now = Date()
+        doubleTapCount += 1
+        live.append(log: Self.stamped("Probe: DOUBLE_TAP received (#\(doubleTapCount) this run)"))
+        if workout.active != nil {
+            Task { await workout.mark(source: .strap, strapTs: strapTs, now: now) }
+        }
+        guard doubleTapTest.isOn else { return }
+        let number = doubleTapTest.record(strapTs: strapTs, receivedAt: now)
+        doubleTapNotifier.post(number: number) { [weak self] notifiedAt in
+            guard let self else { return }
+            self.doubleTapTest.noteNotified(number: number, at: notifiedAt)
+            if let line = self.doubleTapTest.tapLogLine(number: number) {
+                self.live.append(log: Self.stamped(line))
+            }
+            self.live.append(log: Self.stamped(self.doubleTapTest.summaryLogLine))
+        }
+    }
+
+    /// The switch turned on: ask for notification permission now, and log it.
+    func setDoubleTapTest(_ on: Bool) {
+        doubleTapTest.isOn = on
+        live.append(log: Self.stamped("Probe: Double-tap test \(on ? "on" : "off")"))
+        if on { doubleTapNotifier.requestAuthorization() }
+    }
+
+    /// The Reset button: forget this run's taps and say so in the strap log.
+    func resetDoubleTapTest() {
+        doubleTapTest.reset()
+        live.append(log: Self.stamped("Probe: Double-tap test reset"))
     }
 
     /// Debug log (Strap test → Debug): persistent per-launch files plus state lines on link changes.
@@ -196,6 +255,9 @@ final class AppModel: ObservableObject {
         appActive = true
         ble.startRealtime()
         if liveMotion { ble.startLiveMotion() }
+        if let state = workout.active {
+            workoutLiveActivity.ensureRunning(activity: state.activity, startedAt: state.startedAt, bpm: workout.currentBpm)
+        }
         debugLogger?.record(.state, "live mode on (motion \(liveMotion ? "on" : "off"))")
     }
 
