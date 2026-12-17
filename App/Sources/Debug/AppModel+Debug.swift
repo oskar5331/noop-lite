@@ -60,7 +60,6 @@ extension AppModel {
 
     func strapInfoLine(_ logger: DebugLogger) -> String {
         "strap-info model=\(selectedModel.rawValue) id=\(logger.hashedId(ble.deviceId)) "
-            + "firmwareLayout=\(live.strapRange?.firmwareLayout.map(String.init) ?? "?") "
             + "bonded=\(live.bonded) encrypted=\(live.encryptedBond)"
     }
 

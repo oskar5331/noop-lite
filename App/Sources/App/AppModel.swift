@@ -29,6 +29,9 @@ final class AppModel: ObservableObject {
     static let alarmMinutesKey = "noopLite.alarmMinutes"
     static let experimentsEnabledKey = "noopLite.experimentsEnabled"
     static let slotTestActiveUntilKey = "noopLite.slotTestActiveUntil"
+    static let continuousSyncKey = "noopLite.continuousSync"
+    static let liveMotionKey = "noopLite.liveMotion"
+    static let broadcastHrKey = "noopLite.broadcastHr"
 
     let live: LiveState
     let ble: BLEManager
@@ -56,6 +59,32 @@ final class AppModel: ObservableObject {
     }
     /// Fires at the slot test's end time to put the daily alarm back if the user never taps End test.
     var slotTestEndTimer: Timer?
+    /// Continuous sync (the baseline): live heart rate + beat-to-beat stay on in the background too, so
+    /// every beat is banked, and history is pulled every 5 minutes. On by default.
+    @Published var continuousSync: Bool {
+        didSet {
+            UserDefaults.standard.set(continuousSync, forKey: Self.continuousSyncKey)
+            ble.setKeepRealtimeForData(continuousSync)
+            debugLogger?.record(.state, "continuous sync \(continuousSync ? "on" : "off")")
+        }
+    }
+    /// Live mode extra: the strap's 100 Hz motion sensor streams while the app is open. On by default.
+    @Published var liveMotion: Bool {
+        didSet {
+            UserDefaults.standard.set(liveMotion, forKey: Self.liveMotionKey)
+            if appActive { liveMotion ? ble.startLiveMotion() : ble.stopLiveMotion() }
+        }
+    }
+    /// Standard Bluetooth heart rate broadcast (a persistent strap setting). Off by default; written to
+    /// the strap with a read-back when toggled, and re-applied on connect while on.
+    @Published var broadcastHr: Bool {
+        didSet {
+            UserDefaults.standard.set(broadcastHr, forKey: Self.broadcastHrKey)
+            ble.setBroadcastHr(broadcastHr)
+        }
+    }
+    /// True while the app is in the foreground (Live mode).
+    private(set) var appActive = false
     /// Double-taps the strap reported live since launch (Strap test screen readout).
     @Published var doubleTapCount = 0
 
@@ -71,11 +100,16 @@ final class AppModel: ObservableObject {
         alarmEnabled = d.bool(forKey: Self.alarmEnabledKey)
         alarmMinutes = d.object(forKey: Self.alarmMinutesKey) as? Int ?? 7 * 60
         experimentsEnabled = d.bool(forKey: Self.experimentsEnabledKey)
+        continuousSync = d.object(forKey: Self.continuousSyncKey) as? Bool ?? true
+        liveMotion = d.object(forKey: Self.liveMotionKey) as? Bool ?? true
+        broadcastHr = d.bool(forKey: Self.broadcastHrKey)
 
         let live = LiveState()
         self.live = live
         self.ble = BLEManager(state: live, deviceId: "my-whoop")
         self.repo = Repository(deviceId: "my-whoop")
+        // Continuous sync is the baseline: hold the live stream open from launch (didSet doesn't run in init).
+        ble.setKeepRealtimeForData(continuousSync)
 
         // One store per process: BLEManager opens it (on Bluetooth poweredOn); the read side follows.
         ble.$openStore.compactMap { $0 }.sink { [weak self] store in
@@ -133,6 +167,24 @@ final class AppModel: ObservableObject {
             guard let self else { return }
             logger.record(.state, self.strapInfoLine(logger))
         }.store(in: &cancellables)
+    }
+
+    // MARK: - Live mode (app in the foreground)
+
+    /// The app came to the foreground: ask for the full live stream, plus motion if enabled.
+    func enterLiveMode() {
+        appActive = true
+        ble.startRealtime()
+        if liveMotion { ble.startLiveMotion() }
+        debugLogger?.record(.state, "live mode on (motion \(liveMotion ? "on" : "off"))")
+    }
+
+    /// The app left the foreground: drop the heavy streams. Continuous sync keeps HR + R-R flowing.
+    func exitLiveMode() {
+        appActive = false
+        ble.stopLiveMotion()
+        ble.stopRealtime()
+        debugLogger?.record(.state, "live mode off")
     }
 
     // MARK: - Strap

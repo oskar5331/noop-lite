@@ -140,7 +140,7 @@ final class DebugLogger: @unchecked Sendable {
     /// One plain-text file with every session that fits 10 MB, current first, then newest first.
     func exportFile(summary: [String]) throws -> URL {
         let text: String = queue.sync {
-            for l in reassembler.flushAll() { writeLocked(.firmware, l, now: clock(), viaReassembler: true) }
+            for l in reassembler.flushAllTagged() { writeFirmwareLocked(l, now: clock()) }
             flushLocked()
             let files = listLocked()
             var bySession: [String: [LogFileInfo]] = [:]
@@ -224,24 +224,25 @@ final class DebugLogger: @unchecked Sendable {
     private func recordLocked(_ raw: String, now: (wall: Date, uptime: Double)) {
         let (channel, text) = LogLine.classify(raw)
         guard channel == .firmware else { writeLocked(channel, text, now: now); return }
-        for line in reassembler.feed(text, now: monotonic(now)) {
-            writeLocked(.firmware, line, now: now, viaReassembler: true)
-        }
+        let (strapTime, body) = LogLine.splitStrapTime(text)
+        let tag = strapTime.map { "[strap " + LogLine.shortStamp(Date(timeIntervalSince1970: $0), timeZone: .current) + "]" }
+        for l in reassembler.feedTagged(body, now: monotonic(now), tag: tag) { writeFirmwareLocked(l, now: now) }
         if reassembler.hasPending && !reassemblyFlushScheduled {
             reassemblyFlushScheduled = true
             queue.asyncAfter(deadline: .now() + reassembler.maxAge + 0.05) { [weak self] in
                 guard let self else { return }
                 self.reassemblyFlushScheduled = false
                 let n = self.clock()
-                for l in self.reassembler.flushIfStale(now: self.monotonic(n)) {
-                    self.writeLocked(.firmware, l, now: n, viaReassembler: true)
-                }
+                for l in self.reassembler.flushIfStaleTagged(now: self.monotonic(n)) { self.writeFirmwareLocked(l, now: n) }
             }
         }
     }
 
-    private func writeLocked(_ channel: LogChannel, _ text: String, now: (wall: Date, uptime: Double),
-                             viaReassembler: Bool = false) {
+    private func writeFirmwareLocked(_ l: (line: String, tag: String?), now: (wall: Date, uptime: Double)) {
+        writeLocked(.firmware, l.tag.map { $0 + " " + l.line } ?? l.line, now: now)
+    }
+
+    private func writeLocked(_ channel: LogChannel, _ text: String, now: (wall: Date, uptime: Double)) {
         let body = level == .verbose ? text : LogLine.compactHex(text)
         let line = LogLine.format(wall: now.wall, timeZone: .current, monotonic: monotonic(now),
                                   channel: channel, text: body)
