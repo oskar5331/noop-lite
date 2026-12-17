@@ -804,6 +804,10 @@ public final class BLEManager: NSObject, ObservableObject {
     /// preference intent; the effective want is window-gated through `continuousCaptureWantsNow()` when
     /// "overnight only" is on, re-derived at every arm site.
     private var keepRealtimeForData = false
+    /// noop-lite: true while a recorded workout is active. The third input to `wantsRealtime`: it keeps
+    /// live HR + R-R flowing with the phone locked even when Continuous sync is off. Intent, not link
+    /// state: it survives a reconnect and is re-derived at every arm site like the other two.
+    private var workoutWantsRealtime = false
     /// #477 battery (parity with Android): STRAP battery-% at/below which the periodic offload cadence
     /// stretches to `lowBatteryBackfillIntervalSeconds` (0 = off), and at/below which the background
     /// continuous-HRV stream is released. Both key off the STRAP's charge (not the phone's), and both are
@@ -1016,6 +1020,7 @@ public final class BLEManager: NSObject, ObservableObject {
         state.encryptedBond = false
         didBond = false
         connectHandshakeDone = false
+        realtimeArmed = false   // as the real disconnect does: the strap forgets the toggle, intent stays
         // The backfill subset of `centralManager(_:didDisconnectPeripheral:error:)`'s reset, verbatim: a
         // mid-sync disconnect bypasses exitBackfilling, so the next connect starts a fresh offload.
         backfillStarted = false
@@ -1034,6 +1039,9 @@ public final class BLEManager: NSObject, ObservableObject {
         backfillTimer?.cancel()
         backfillTimer = nil
     }
+
+    /// Test-only: the realtime want the post-bond arm sites re-derive on a fresh link.
+    var realtimeWantForTesting: Bool { realtimeWantNow() }
 
     /// Test-only: kick an offload the way a manual "Sync now" does.
     func beginBackfillForTesting() -> Bool { beginBackfill() }
@@ -3152,6 +3160,14 @@ public final class BLEManager: NSObject, ObservableObject {
             batteryPct: pct, charging: charging, thresholdPct: lowBatteryOffloadPct)
     }
 
+    /// noop-lite: a workout recording wants the realtime stream (true) or no longer does (false). The
+    /// reconciler disarms only if the Live screen and continuous capture don't want it either.
+    public func setWorkoutWantsRealtime(_ on: Bool) {
+        workoutWantsRealtime = on
+        log("Workout: realtime HR \(on ? "wanted" : "released")")
+        reconcileRealtime()
+    }
+
     /// #927: the continuous-capture side of the realtime want, window-gated. True while the "Continuous
     /// HRV capture" preference wants the stream held open AND, when "overnight only" is on, the local
     /// wall clock sits inside the nightly window (the reused quiet-hours window, 22:00 → 07:00 by
@@ -3183,6 +3199,12 @@ public final class BLEManager: NSObject, ObservableObject {
             endMin: d.object(forKey: ContinuousHrvSchedule.quietEndKey) as? Int ?? ContinuousHrvSchedule.defaultEndMinutes)
     }
 
+    /// The derived realtime want: a Live screen, a workout, or the window-gated continuous capture.
+    /// Every arm site calls this so none can drift from the others.
+    private func realtimeWantNow() -> Bool {
+        screenWantsRealtime || workoutWantsRealtime || continuousCaptureWantsNow()
+    }
+
     /// Single reconciler for the realtime-HR TOGGLE. The stream should be armed while EITHER a screen
     /// wants it (`screenWantsRealtime`) OR the continuous-capture preference wants it
     /// (`keepRealtimeForData`, window-gated by #927 overnight-only via `continuousCaptureWantsNow()`).
@@ -3193,7 +3215,7 @@ public final class BLEManager: NSObject, ObservableObject {
     /// framing); otherwise the want is remembered and the post-bond branch arms it. Mirrors the Android
     /// `reconcileRealtime`.
     private func reconcileRealtime() {
-        let want = screenWantsRealtime || continuousCaptureWantsNow()
+        let want = realtimeWantNow()
         wantsRealtime = want   // keep-alive + post-bond arm-on-connect read this derived value
         guard want != realtimeArmed else { return }                      // no edge — nothing to send
         guard selectedModel.deviceFamily == .whoop4 || state.bonded else { return }   // can't reach the strap yet
@@ -3473,8 +3495,8 @@ public final class BLEManager: NSObject, ObservableObject {
         // the false→true edge. Ticks with no transition cost one predicate evaluation. This runs BEFORE
         // the WHOOP4-only guard below so a 5/MG stream also disarms/re-arms on the window edges (send()
         // routes the 5/MG toggle and drops the WHOOP4-framed R10/R11 stop for it).
-        let captureWantNow = screenWantsRealtime || continuousCaptureWantsNow()
-        if wantsRealtime != captureWantNow, keepRealtimeForData, !screenWantsRealtime {
+        let captureWantNow = realtimeWantNow()
+        if wantsRealtime != captureWantNow, keepRealtimeForData, !screenWantsRealtime, !workoutWantsRealtime {
             if captureWantNow {
                 log("Continuous HRV: overnight window opened; arming the realtime stream (#927)")
             } else {
@@ -4204,12 +4226,13 @@ public final class BLEManager: NSObject, ObservableObject {
     /// same hardware-confirmed notify buzz as `buzzStrapOnce`, minus its RUN_ALARM belt-and-braces, so the
     /// count the wrist feels is the count sent. On a 5/MG `send` remaps cmd 79 and reads `payload[1]` as
     /// the loop count; a WHOOP 4.0 reads the same byte as its loop count.
-    func buzzStrap(loops: Int) {
+    /// `source` prefixes the log line ("Probe" for the Strap test, "Workout" for the rest-timer cue).
+    func buzzStrap(loops: Int, source: String = "Probe") {
         // Capped at 5: the most upstream ever sent (interval-timer completion cue). x8 (overallLoop byte 7)
         // left a WHOOP 5.0 buzzing continuously on 2026-12-16, and the 5/MG has no confirmed stop command.
         let n = UInt8(min(max(loops, 1), StrapProbe.maxBuzzLoops))
         send(.runHapticsPattern, payload: [2, n, 0, 0, 0], writeType: .withResponse)
-        log("Probe: buzz x\(n) sent (acked write)")
+        log("\(source): buzz x\(n) sent (acked write)")
     }
 
     /// noop-lite Strap test (Effects): plays a custom waveform row on a 5/MG as one acked cmd-0x13 write.
@@ -5357,9 +5380,9 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
             // #927: RE-DERIVE the want at arm time, never the precomputed `wantsRealtime`: that value can
             // be up to a keep-alive tick (30 s) stale, and a reconnect just OUTSIDE the overnight window
             // would re-arm the flood from it and stay armed until the next tick.
-            let realtimeWantNow = screenWantsRealtime || continuousCaptureWantsNow()
-            wantsRealtime = realtimeWantNow
-            if realtimeWantNow && !whoop5RealtimeArmed {
+            let wantNow = realtimeWantNow()
+            wantsRealtime = wantNow
+            if wantNow && !whoop5RealtimeArmed {
                 whoop5RealtimeArmed = true
                 realtimeArmed = true   // keep reconcileRealtime()'s edge tracking in sync with the arm
                 log("WHOOP 5/MG: arming realtime HR (puffin TOGGLE_REALTIME_HR)")
@@ -5490,9 +5513,9 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
         // #927: RE-DERIVE the want at arm time (same reasoning as the 5/MG branch above): a reconnect
         // outside the overnight window must not arm the flood from a stale precomputed `wantsRealtime`
         // (up to a keep-alive tick stale); the keep-alive would then hold it armed for another 30 s.
-        let realtimeWantNow = screenWantsRealtime || continuousCaptureWantsNow()
-        wantsRealtime = realtimeWantNow
-        if realtimeWantNow {
+        let wantNow = realtimeWantNow()
+        wantsRealtime = wantNow
+        if wantNow {
             if standardHRFallback {
                 // #80: this radio repeatedly dropped the link the instant we armed the R10/R11 burst.
                 // Skip the heavy stream entirely; live HR rides the already-subscribed low-bandwidth

@@ -10,6 +10,9 @@ struct ActiveWorkoutState: Codable, Equatable {
     var activity: String?
     var placement: WorkoutPlacement
     var restTimer: RestTimer
+    /// The setup the workout runs with (double-tap marks, rest timer, buzzes). Nil in a snapshot written
+    /// before this field existed; the recorder then falls back to the remembered setup.
+    var setup: WorkoutSetup?
 
     static let defaultsKey = "noopLite.workout.active"
 

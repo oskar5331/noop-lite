@@ -1,0 +1,178 @@
+import XCTest
+import WhoopStore
+@testable import NoopLite
+
+@MainActor
+final class WorkoutRecorderTests: XCTestCase {
+    private let t0 = Date(timeIntervalSince1970: 1_765_969_200)
+
+    private final class Calls {
+        var realtime: [Bool] = []
+        var buzzes: [Int] = []
+        var syncs = 0
+        var logs: [String] = []
+    }
+
+    private struct Rig {
+        let recorder: WorkoutRecorder
+        let store: WhoopStore
+        let calls: Calls
+        let defaults: UserDefaults
+    }
+
+    private func makeRig(defaults: UserDefaults? = nil, store: WhoopStore? = nil) async throws -> Rig {
+        let defaults = defaults ?? UserDefaults(suiteName: UUID().uuidString) ?? .standard
+        let openStore: WhoopStore
+        if let store { openStore = store } else { openStore = try await WhoopStore.inMemory() }
+        let calls = Calls()
+        let recorder = WorkoutRecorder(
+            store: openStore, defaults: defaults, deviceId: { "test-whoop" },
+            setRealtime: { calls.realtime.append($0) }, buzz: { calls.buzzes.append($0) },
+            requestSync: { calls.syncs += 1 }, log: { calls.logs.append($0) })
+        return Rig(recorder: recorder, store: openStore, calls: calls, defaults: defaults)
+    }
+
+    private func setup(buzz: Bool = false, doubleTap: Bool = true, rest: Int? = nil) -> WorkoutSetup {
+        WorkoutSetup(placement: .upperArm, heavyData: true, buzzOnStartEnd: buzz, doubleTapMarks: doubleTap,
+                     restTimerOn: rest != nil, restSeconds: rest)
+    }
+
+    func testPulseCountsRespectTheStrapBuzzCap() {
+        for pulses in [WorkoutRecorder.startBuzzPulses, WorkoutRecorder.endBuzzPulses, WorkoutRecorder.restEndBuzzPulses] {
+            XCTAssertLessThanOrEqual(pulses, StrapProbe.maxBuzzLoops)
+            XCTAssertEqual(WorkoutRecorder.cappedPulses(pulses), pulses)
+        }
+        XCTAssertEqual(WorkoutRecorder.cappedPulses(99), StrapProbe.maxBuzzLoops)
+        XCTAssertEqual(WorkoutRecorder.cappedPulses(0), 1)
+    }
+
+    func testStartOpensAWorkoutAndArmsRealtime() async throws {
+        let rig = try await makeRig()
+        await rig.recorder.start(setup: setup(), activity: "Strength", now: t0)
+        let open = try await rig.store.openWorkout()
+        XCTAssertEqual(open?.id, rig.recorder.active?.workoutId)
+        XCTAssertEqual(open?.placement, WorkoutPlacement.upperArm.rawValue)
+        XCTAssertEqual(open?.heavyData, true)
+        XCTAssertEqual(open?.activity, "Strength")
+        XCTAssertEqual(rig.calls.realtime, [true])
+        XCTAssertEqual(WorkoutRecents.recent(rig.defaults), ["Strength"])
+        XCTAssertTrue(rig.calls.logs.contains { $0.hasPrefix("Workout: start #") })
+    }
+
+    func testStartWithRestTimerOnAndNoDurationIsRefused() async throws {
+        let rig = try await makeRig()
+        var bad = setup()
+        bad.restTimerOn = true
+        await rig.recorder.start(setup: bad, activity: nil, now: t0)
+        XCTAssertNil(rig.recorder.active)
+        XCTAssertTrue(rig.calls.realtime.isEmpty)
+    }
+
+    func testMarksAreStoredWithTheirSource() async throws {
+        let rig = try await makeRig()
+        await rig.recorder.start(setup: setup(), activity: nil, now: t0)
+        await rig.recorder.mark(source: .button, strapTs: nil, now: t0.addingTimeInterval(10))
+        await rig.recorder.mark(source: .strap, strapTs: 1_765_969_215, now: t0.addingTimeInterval(20))
+        let id = try XCTUnwrap(rig.recorder.active?.workoutId)
+        let marks = try await rig.store.workoutMarks(workoutId: id)
+        XCTAssertEqual(marks.map(\.source), ["button", "strap"])
+        XCTAssertEqual(marks.last?.strapTs, 1_765_969_215)
+        XCTAssertEqual(marks.first?.tsMs, 1_765_969_210_000)
+        XCTAssertEqual(rig.recorder.markCount, 2)
+    }
+
+    func testStrapMarkIsIgnoredWhenDoubleTapMarksAreOff() async throws {
+        let rig = try await makeRig()
+        await rig.recorder.start(setup: setup(doubleTap: false), activity: nil, now: t0)
+        await rig.recorder.mark(source: .strap, strapTs: 5, now: t0.addingTimeInterval(5))
+        XCTAssertEqual(rig.recorder.markCount, 0)
+        await rig.recorder.mark(source: .button, strapTs: nil, now: t0.addingTimeInterval(6))
+        XCTAssertEqual(rig.recorder.markCount, 1)
+    }
+
+    func testRestTimerBuzzesThreeExactlyOnce() async throws {
+        let rig = try await makeRig()
+        await rig.recorder.start(setup: setup(rest: 60), activity: nil, now: t0)
+        await rig.recorder.mark(source: .button, strapTs: nil, now: t0.addingTimeInterval(10))
+        rig.recorder.tick(now: t0.addingTimeInterval(40), bpm: 120)
+        XCTAssertEqual(rig.recorder.restRemaining, 30)
+        XCTAssertTrue(rig.calls.buzzes.isEmpty)
+        rig.recorder.tick(now: t0.addingTimeInterval(70), bpm: nil)
+        rig.recorder.tick(now: t0.addingTimeInterval(71), bpm: nil)
+        XCTAssertEqual(rig.calls.buzzes, [WorkoutRecorder.restEndBuzzPulses])
+        // A new mark re-arms the one-shot.
+        await rig.recorder.mark(source: .button, strapTs: nil, now: t0.addingTimeInterval(80))
+        rig.recorder.tick(now: t0.addingTimeInterval(141), bpm: nil)
+        XCTAssertEqual(rig.calls.buzzes.count, 2)
+    }
+
+    func testTickTracksCurrentAndMaxBpm() async throws {
+        let rig = try await makeRig()
+        await rig.recorder.start(setup: setup(), activity: nil, now: t0)
+        for bpm in [100, 150, 120] { rig.recorder.tick(now: t0, bpm: bpm) }
+        XCTAssertEqual(rig.recorder.currentBpm, 120)
+        XCTAssertEqual(rig.recorder.maxBpm, 150)
+    }
+
+    func testStartAndEndBuzzOnlyWhenEnabled() async throws {
+        let quiet = try await makeRig()
+        await quiet.recorder.start(setup: setup(buzz: false), activity: nil, now: t0)
+        await quiet.recorder.end(now: t0.addingTimeInterval(60))
+        XCTAssertTrue(quiet.calls.buzzes.isEmpty)
+
+        let loud = try await makeRig()
+        await loud.recorder.start(setup: setup(buzz: true), activity: nil, now: t0)
+        await loud.recorder.end(now: t0.addingTimeInterval(60))
+        XCTAssertEqual(loud.calls.buzzes, [WorkoutRecorder.startBuzzPulses, WorkoutRecorder.endBuzzPulses])
+    }
+
+    func testEndClosesTheWorkoutDisarmsAndRequestsSync() async throws {
+        let rig = try await makeRig()
+        await rig.recorder.start(setup: setup(), activity: nil, now: t0)
+        await rig.recorder.end(now: t0.addingTimeInterval(60))
+        let open = try await rig.store.openWorkout()
+        XCTAssertNil(open)
+        XCTAssertNil(rig.recorder.active)
+        XCTAssertNil(ActiveWorkoutState.load(from: rig.defaults))
+        XCTAssertEqual(rig.calls.realtime, [true, false])
+        XCTAssertEqual(rig.calls.syncs, 1)
+        XCTAssertTrue(rig.calls.logs.contains { $0.hasPrefix("Workout: 0 HR samples") })
+    }
+
+    func testResumeRestoresTheSameWorkout() async throws {
+        let first = try await makeRig()
+        await first.recorder.start(setup: setup(rest: 90), activity: "Run", now: t0)
+        await first.recorder.mark(source: .button, strapTs: nil, now: t0.addingTimeInterval(5))
+        let id = try XCTUnwrap(first.recorder.active?.workoutId)
+
+        // "App restart": a new recorder over the same store and defaults.
+        let second = try await makeRig(defaults: first.defaults, store: first.store)
+        await second.recorder.resume(now: t0.addingTimeInterval(30))
+        XCTAssertEqual(second.recorder.active?.workoutId, id)
+        XCTAssertEqual(second.recorder.markCount, 1)
+        XCTAssertEqual(second.recorder.active?.restTimer.startedAt, t0.addingTimeInterval(5))
+        XCTAssertEqual(second.calls.realtime, [true])
+        XCTAssertTrue(second.calls.logs.contains("Workout: resumed #\(id) after app restart"))
+    }
+
+    func testResumeWithoutASnapshotRebuildsWithTheRestTimerOff() async throws {
+        let first = try await makeRig()
+        await first.recorder.start(setup: setup(rest: 90), activity: nil, now: t0)
+        ActiveWorkoutState.clear(from: first.defaults)
+        let second = try await makeRig(defaults: first.defaults, store: first.store)
+        await second.recorder.resume(now: t0)
+        XCTAssertEqual(second.recorder.active?.workoutId, first.recorder.active?.workoutId)
+        XCTAssertEqual(second.recorder.active?.setup?.restTimerOn, false)
+        XCTAssertNil(second.recorder.active?.restTimer.startedAt)
+    }
+
+    func testResumeClearsASnapshotWhenNothingIsOpen() async throws {
+        let rig = try await makeRig()
+        ActiveWorkoutState(workoutId: 9, startedAt: t0, activity: nil, placement: .other,
+                           restTimer: RestTimer()).store(in: rig.defaults)
+        await rig.recorder.resume(now: t0)
+        XCTAssertNil(rig.recorder.active)
+        XCTAssertNil(ActiveWorkoutState.load(from: rig.defaults))
+        XCTAssertTrue(rig.calls.realtime.isEmpty)
+    }
+}

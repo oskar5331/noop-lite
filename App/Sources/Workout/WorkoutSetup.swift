@@ -15,7 +15,7 @@ enum WorkoutPlacement: String, CaseIterable, Codable {
 }
 
 /// The workout setup page: what the user picks before Start. Remembered between workouts.
-struct WorkoutSetup: Equatable {
+struct WorkoutSetup: Equatable, Codable {
     /// Below 10 s a rest timer buzzes before the user has put the weights down; above 10 min it is
     /// a different kind of break. 5 s steps keep the stepper short to tap through.
     static let restMinSeconds = 10

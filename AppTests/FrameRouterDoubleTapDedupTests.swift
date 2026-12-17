@@ -38,7 +38,7 @@ final class FrameRouterDoubleTapDedupTests: XCTestCase {
     func testTheSameGestureArrivingLiveThenOnTheOffloadPathFiresOnce() {
         let live = LiveState()
         var fired = 0
-        live.onDoubleTap = { fired += 1 }
+        live.onDoubleTap = { _ in fired += 1 }
         let r = router(live)
         let frame = bytes(doubleTapHex)
 
@@ -50,10 +50,19 @@ final class FrameRouterDoubleTapDedupTests: XCTestCase {
     }
 
     @MainActor
+    func testTheHandlerReceivesTheStrapEventTimestamp() {
+        let live = LiveState()
+        var seen: [Int?] = []
+        live.onDoubleTap = { seen.append($0) }
+        router(live).handle(frame: bytes(doubleTapHex))
+        XCTAssertEqual(seen, [doubleTapEventTs])
+    }
+
+    @MainActor
     func testARepeatedOffloadOfTheSameEventNeverFiresAgain() {
         let live = LiveState()
         var fired = 0
-        live.onDoubleTap = { fired += 1 }
+        live.onDoubleTap = { _ in fired += 1 }
         let r = router(live)
         let frame = bytes(doubleTapHex)
 
@@ -68,7 +77,7 @@ final class FrameRouterDoubleTapDedupTests: XCTestCase {
     func testAGenuineSecondTapStillFires() {
         let live = LiveState()
         var fired = 0
-        live.onDoubleTap = { fired += 1 }
+        live.onDoubleTap = { _ in fired += 1 }
         let r = router(live)
 
         r.handle(frame: bytes(doubleTapHex))
@@ -79,7 +88,7 @@ final class FrameRouterDoubleTapDedupTests: XCTestCase {
         XCTAssertEqual(fired, 1, "sanity: the same timestamp is still one gesture")
 
         // A frame with a DIFFERENT event timestamp is a different gesture.
-        live.onDoubleTap = { fired += 1 }
+        live.onDoubleTap = { _ in fired += 1 }
         let second = FrameRouter(state: live)
         second.family = .whoop5
         second.handle(frame: bytes(doubleTapHex))
@@ -90,7 +99,7 @@ final class FrameRouterDoubleTapDedupTests: XCTestCase {
     func testAStaleReplayIsStillRejectedByTheFreshnessWindow() {
         let live = LiveState()
         var fired = 0
-        live.onDoubleTap = { fired += 1 }
+        live.onDoubleTap = { _ in fired += 1 }
         let r = router(live)
         // Far outside `liveGestureWindowSeconds`: a historical replay, not a live gesture. This was
         // already correct; pinned so the dedup change cannot be mistaken for the only guard.
@@ -136,7 +145,7 @@ final class FrameRouterDoubleTapDedupTests: XCTestCase {
     func testTwoTapsReplayedTogetherStillFireOnlyTwice() {
         let live = LiveState()
         var fired = 0
-        live.onDoubleTap = { fired += 1 }
+        live.onDoubleTap = { _ in fired += 1 }
         let r = router(live)
 
         let tsA = doubleTapEventTs
@@ -157,7 +166,7 @@ final class FrameRouterDoubleTapDedupTests: XCTestCase {
     func testAWholeBatchReplayOfSeveralTapsAddsNothing() {
         let live = LiveState()
         var fired = 0
-        live.onDoubleTap = { fired += 1 }
+        live.onDoubleTap = { _ in fired += 1 }
         let r = router(live)
 
         let stamps = [doubleTapEventTs, doubleTapEventTs + 7, doubleTapEventTs + 19]
@@ -182,7 +191,7 @@ final class FrameRouterDoubleTapDedupTests: XCTestCase {
     func testADoubleTapIsHandedOnBeforeItsEventKicksASync() {
         let live = LiveState()
         var order: [String] = []
-        live.onDoubleTap = { order.append("double-tap") }
+        live.onDoubleTap = { _ in order.append("double-tap") }
         let r = router(live)
         r.onSyncTrigger = { order.append("sync") }
 

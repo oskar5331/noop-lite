@@ -25,6 +25,15 @@ struct DoubleTapDelaySummary: Equatable {
 
     var count: Int { records.count }
 
+    /// Stamps when the local notification was posted for tap `number` (1-based). A number outside the
+    /// list (the test was reset meanwhile) is ignored.
+    mutating func noteNotified(number: Int, at date: Date) {
+        guard records.indices.contains(number - 1) else { return }
+        records[number - 1].notifiedAt = date
+    }
+
+    mutating func reset() { records = [] }
+
     private var delays: [Double] { records.compactMap(\.delaySeconds).sorted() }
 
     var medianSeconds: Double? {

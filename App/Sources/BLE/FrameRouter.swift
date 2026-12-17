@@ -872,6 +872,6 @@ public final class FrameRouter {
                     dispatchedDoubleTapEventTs.count - FrameRouter.dispatchedDoubleTapMemory)
             }
         }
-        state.onDoubleTap?()
+        state.onDoubleTap?(ts)
     }
 }

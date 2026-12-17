@@ -48,4 +48,21 @@ final class ActiveWorkoutStateTests: XCTestCase {
         state.workoutId = 0
         XCTAssertNil(ActiveWorkoutState.decode(state.encoded()))
     }
+
+    func test_snapshot_without_setup_decodes_as_older_format() throws {
+        let state = sample()   // setup nil: the encoder omits the key, exactly like a pre-setup snapshot
+        let data = try XCTUnwrap(state.encoded())
+        let json = try XCTUnwrap(String(data: data, encoding: .utf8))
+        XCTAssertFalse(json.contains("setup"))
+        XCTAssertNil(ActiveWorkoutState.decode(data)?.setup)
+    }
+
+    func test_setup_round_trips() {
+        let defaults = freshDefaults()
+        var state = sample()
+        state.setup = WorkoutSetup(placement: .upperArm, heavyData: true, buzzOnStartEnd: true,
+                                   doubleTapMarks: false, restTimerOn: true, restSeconds: 90)
+        state.store(in: defaults)
+        XCTAssertEqual(ActiveWorkoutState.load(from: defaults)?.setup, state.setup)
+    }
 }
