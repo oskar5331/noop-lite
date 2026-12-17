@@ -10,7 +10,7 @@ struct WorkoutLiveActivity: Widget {
     /// Placeholder when there is no reading, or iOS marked the content stale (strap off, app suspended).
     private static let noReading = "--"
     /// Room for "1:23:45" in the compact Dynamic Island; the timer text would otherwise take all the width.
-    private static let compactTimerWidth: CGFloat = 64
+    private static let compactTimerWidthPt: CGFloat = 64
 
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: WorkoutActivityAttributes.self) { context in
@@ -29,7 +29,7 @@ struct WorkoutLiveActivity: Widget {
                 Text(timerInterval: context.attributes.startedAt...Date.distantFuture, countsDown: false)
                     .monospacedDigit()
                     .multilineTextAlignment(.trailing)
-                    .frame(maxWidth: Self.compactTimerWidth)
+                    .frame(maxWidth: Self.compactTimerWidthPt)
             } minimal: {
                 heartIcon
             }
@@ -93,13 +93,14 @@ struct WorkoutLiveActivity: Widget {
                 .font(.title2.weight(.semibold))
                 .monospacedDigit()
                 .multilineTextAlignment(.trailing)
-                .frame(maxWidth: Self.timerWidth)
+                .frame(maxWidth: Self.timerWidthPt)
             Image(systemName: "stopwatch")
                 .foregroundStyle(Color(rgb: Self.palette.inkMuted))
         }
     }
 
-    private static let timerWidth: CGFloat = 110
+    /// Room for "1:23:45" in title2 semibold in the expanded Dynamic Island's trailing region.
+    private static let timerWidthPt: CGFloat = 110
 }
 
 private extension Color {

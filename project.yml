@@ -31,8 +31,8 @@ targets:
       path: App/Resources/Info.plist
       properties:
         CFBundleDisplayName: noop-lite
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NoopGitCommit: $(NOOP_GIT_COMMIT)
         NoopBuildRun: $(NOOP_BUILD_RUN)
         UILaunchScreen: {}

@@ -15,6 +15,7 @@ it with your own Apple ID on the phone. A free Apple ID works; the app then need
 1. Install SideStore once by following https://sidestore.io (needs a computer for the first setup
    only). AltStore works the same way with AltServer on a computer.
 2. In SideStore: **My Apps → +**, choose `NoopLite-unsigned.ipa`, sign in with your Apple ID if asked.
+   The app includes a Live Activity extension; a free-account SideStore/AltStore install registers it as one more App ID.
 3. If iOS says the developer is untrusted: Settings → General → VPN & Device Management → your Apple
    ID → *Trust*. iOS 16+ also needs Settings → Privacy & Security → **Developer Mode** on.
 

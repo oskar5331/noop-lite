@@ -162,9 +162,10 @@ final class AppModel: ObservableObject {
         // Live HR drives the workout's max / rest timer; BLE notifications wake the app, so this also runs locked.
         live.$heartRate.sink { [weak self] bpm in self?.workout.tick(now: Date(), bpm: bpm) }.store(in: &cancellables)
         // Live Activity follows the recorder; iOS starts it only in the foreground (`enterLiveMode`).
-        workout.$active.dropFirst().sink { [weak self] state in
+        // Keyed on the workout id: marks and rest timers re-publish `active` without starting anything new.
+        workout.$active.map { $0?.workoutId }.removeDuplicates().dropFirst().sink { [weak self] _ in
             guard let self else { return }
-            guard let state else { return self.workoutLiveActivity.end() }
+            guard let state = self.workout.active else { return self.workoutLiveActivity.end() }
             self.workoutLiveActivity.start(activity: state.activity, startedAt: state.startedAt, bpm: self.workout.currentBpm)
         }.store(in: &cancellables)
         workout.$currentBpm.sink { [weak self] bpm in self?.workoutLiveActivity.update(bpm: bpm) }.store(in: &cancellables)

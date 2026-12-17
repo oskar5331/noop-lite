@@ -1,7 +1,7 @@
 import SwiftUI
 import WhoopStore
 
-/// Workouts page: past workouts newest first, grouped by month. The play button opens the setup sheet.
+/// Workouts page: past workouts newest first, grouped by month. The play button opens the setup sheet, or the recording while a workout runs.
 struct WorkoutsView: View {
     @Environment(\.theme) private var theme
     @EnvironmentObject private var model: AppModel
@@ -10,12 +10,13 @@ struct WorkoutsView: View {
     @ObservedObject var workout: WorkoutRecorder
     let onSettings: () -> Void
     let onNew: () -> Void
+    let onRecording: () -> Void
     @State private var summaries: [WorkoutSummary]?
     @State private var loadedAt = Date()
 
     private struct RefreshKey: Hashable {
         let isCurrent: Bool
-        @ObservedObject var workout: WorkoutRecorder
+        let activeWorkoutId: Int64?
     }
 
     var body: some View {
@@ -24,7 +25,8 @@ struct WorkoutsView: View {
             HStack {
                 Text("Workouts").textStyle(ThemeType.title)
                 Spacer()
-                IconButton(systemImage: "play.fill", label: "New workout", tint: theme.accent, action: onNew)
+                IconButton(systemImage: "play.fill", label: workout.active == nil ? "New workout" : "Open recording",
+                           tint: theme.accent, action: workout.active == nil ? onNew : onRecording)
             }
             .padding(.horizontal, ThemeSpace.s5)
             .padding(.top, ThemeSpace.s3)

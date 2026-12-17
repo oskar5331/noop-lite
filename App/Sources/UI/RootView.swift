@@ -36,7 +36,7 @@ private struct Pages: View {
             TabView(selection: $page) {
                 NowView(onSettings: { showSettings = true }, onLive: { showLive = true },
                         workoutActions: WorkoutLauncher.Actions(
-                            onSetup: { showSetup = true }, onRecording: { showRecording = true },
+                            onSetup: { showSetup = true }, onRecording: openRecording,
                             onPastWorkouts: { withAnimation { page = .workouts } }))
                     .tag(RootView.Page.now)
                 NightView(onSettings: { showSettings = true })
@@ -44,7 +44,8 @@ private struct Pages: View {
                 AlarmView(onSettings: { showSettings = true })
                     .tag(RootView.Page.alarm)
                 WorkoutsView(isCurrent: page == .workouts, workout: model.workout,
-                             onSettings: { showSettings = true }, onNew: { showSetup = true })
+                             onSettings: { showSettings = true }, onNew: { showSetup = true },
+                             onRecording: openRecording)
                     .tag(RootView.Page.workouts)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
@@ -52,44 +53,59 @@ private struct Pages: View {
         }
         .background(theme.bg.ignoresSafeArea())
         .foregroundStyle(theme.ink)
-        .sheet(isPresented: $showSettings) { SettingsView().themed() }
-        .sheet(isPresented: $showLive) { LiveView().themed() }
-        .modifier(WorkoutPresentation(workout: model.workout, page: $page, showSetup: $showSetup,
+        .modifier(WorkoutPresentation(workout: model.workout, page: $page, showSettings: $showSettings,
+                                      showLive: $showLive, showSetup: $showSetup,
                                       showRecording: $showRecording))
+    }
+
+    /// Now's REC button. Off then on the next run loop, so a flag left true by a presentation that
+    /// never happened still opens the cover.
+    private func openRecording() {
+        showRecording = false
+        DispatchQueue.main.async { showRecording = true }
     }
 }
 
-/// The setup sheet and the recording cover. The recording opens whenever a workout becomes active
-/// (Start, Quick start, or one resumed after the app was killed), once the setup sheet is gone, and
-/// closes when it ends, landing on the Workouts page.
+/// The settings, live and setup sheets and the recording cover. The recording opens whenever a
+/// workout becomes active (Start, Quick start, or one resumed after the app was killed, even before
+/// the first render), once any sheet is gone (a cover cannot present over one), and closes when it
+/// ends, landing on the Workouts page.
 private struct WorkoutPresentation: ViewModifier {
     @ObservedObject var workout: WorkoutRecorder
     @Binding var page: RootView.Page
+    @Binding var showSettings: Bool
+    @Binding var showLive: Bool
     @Binding var showSetup: Bool
     @Binding var showRecording: Bool
-    @State private var recordingAfterSetup = false
+    @State private var recordingAfterSheet = false
 
     func body(content: Content) -> some View {
         content
-            .sheet(isPresented: $showSetup, onDismiss: {
-                if recordingAfterSetup {
-                    recordingAfterSetup = false
-                    showRecording = workout.active != nil
-                }
-            }) { WorkoutSetupView().themed() }
+            .sheet(isPresented: $showSettings, onDismiss: presentPending) { SettingsView().themed() }
+            .sheet(isPresented: $showLive, onDismiss: presentPending) { LiveView().themed() }
+            .sheet(isPresented: $showSetup, onDismiss: presentPending) { WorkoutSetupView().themed() }
             .fullScreenCover(isPresented: $showRecording) { WorkoutRecordingView(workout: workout).themed() }
-            .onChange(of: workout.active != nil) { _, isActive in
+            .onChange(of: workout.active != nil, initial: true) { wasActive, isActive in
                 if isActive {
-                    if showSetup {
-                        recordingAfterSetup = true
+                    if showSetup || showSettings || showLive {
+                        recordingAfterSheet = true
                         showSetup = false
+                        showSettings = false
+                        showLive = false
                     } else {
                         showRecording = true
                     }
-                } else {
+                } else if wasActive || showRecording {
+                    recordingAfterSheet = false
                     showRecording = false
                     withAnimation { page = .workouts }
                 }
             }
+    }
+
+    private func presentPending() {
+        guard recordingAfterSheet, !showSetup, !showSettings, !showLive else { return }
+        recordingAfterSheet = false
+        showRecording = workout.active != nil
     }
 }

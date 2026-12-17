@@ -14,6 +14,7 @@ struct WorkoutLauncher: View {
     @ObservedObject var workout: WorkoutRecorder
     let actions: Actions
     @State private var startFailed = false
+    @State private var starting = false
 
     var body: some View {
         VStack(spacing: ThemeSpace.s2) {
@@ -24,6 +25,7 @@ struct WorkoutLauncher: View {
                     Button("Quick start", action: quickStart).buttonStyle(.primary)
                     Button("Set up", action: actions.onSetup).buttonStyle(.secondary)
                 }
+                .disabled(starting)
                 if startFailed {
                     Text("Couldn't start. Try again.").textStyle(ThemeType.footnote).foregroundStyle(theme.warning)
                 }
@@ -37,6 +39,7 @@ struct WorkoutLauncher: View {
             }
             .buttonStyle(.plain)
         }
+        .onChange(of: workout.active?.workoutId) { startFailed = false }
     }
 
     private func recordingButton(_ active: ActiveWorkoutState) -> some View {
@@ -54,10 +57,13 @@ struct WorkoutLauncher: View {
     }
 
     private func quickStart() {
+        guard !starting else { return }
+        starting = true
         startFailed = false
         Task {
+            defer { starting = false }
             switch await model.quickStartWorkout() {
-            case .recording: break   // RootView presents the recording when the workout becomes active
+            case .recording, .alreadyRecording: break   // RootView presents the recording when the workout becomes active
             case .needsSetup: actions.onSetup()
             case .failed: startFailed = true
             }
