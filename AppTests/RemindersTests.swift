@@ -34,8 +34,8 @@ final class RemindersTests: XCTestCase {
 
     func testOnePendingPerKindAndLatestWins() {
         let (reminders, center) = make()
-        reminders.schedule(kind: .alarmsCoverage, at: now.addingTimeInterval(100), detail: "a", now: now)
-        reminders.schedule(kind: .alarmsCoverage, at: now.addingTimeInterval(200), detail: "b", now: now)
+        reminders.schedule(kind: .alarmsCoverage, at: now.addingTimeInterval(100), detail: "a", key: now, now: now)
+        reminders.schedule(kind: .alarmsCoverage, at: now.addingTimeInterval(200), detail: "b", key: now, now: now)
         XCTAssertEqual(center.pending.count, 1)
         XCTAssertEqual(center.pending[id]?.at, now.addingTimeInterval(200))
         XCTAssertTrue(center.pending[id]?.body.hasSuffix("b") ?? false)
@@ -43,19 +43,28 @@ final class RemindersTests: XCTestCase {
 
     func testSameReminderIsNotAddedAgainBeforeOrAfterItFired() {
         let (reminders, center) = make()
-        reminders.schedule(kind: .alarmsCoverage, at: now.addingTimeInterval(100), detail: "a", now: now)
-        reminders.schedule(kind: .alarmsCoverage, at: now.addingTimeInterval(100), detail: "a", now: now)
-        reminders.schedule(kind: .alarmsCoverage, at: now.addingTimeInterval(150), detail: "a",
+        reminders.schedule(kind: .alarmsCoverage, at: now.addingTimeInterval(100), detail: "a", key: now, now: now)
+        reminders.schedule(kind: .alarmsCoverage, at: now.addingTimeInterval(100), detail: "a", key: now, now: now)
+        reminders.schedule(kind: .alarmsCoverage, at: now.addingTimeInterval(150), detail: "a", key: now,
                            now: now.addingTimeInterval(120))
         XCTAssertEqual(center.addCount, 1)
     }
 
     func testCancelRemovesAndAllowsTheSameTextAgain() {
         let (reminders, center) = make()
-        reminders.schedule(kind: .alarmsCoverage, at: now.addingTimeInterval(100), detail: "a", now: now)
+        reminders.schedule(kind: .alarmsCoverage, at: now.addingTimeInterval(100), detail: "a", key: now, now: now)
         reminders.cancel(kind: .alarmsCoverage)
         XCTAssertTrue(center.pending.isEmpty)
-        reminders.schedule(kind: .alarmsCoverage, at: now.addingTimeInterval(100), detail: "a", now: now)
+        reminders.schedule(kind: .alarmsCoverage, at: now.addingTimeInterval(100), detail: "a", key: now, now: now)
+        XCTAssertEqual(center.addCount, 2)
+    }
+
+    func testSameTextWithALaterKeyIsANewReminder() {
+        let (reminders, center) = make()
+        let week: TimeInterval = 7 * 86_400
+        reminders.schedule(kind: .alarmsCoverage, at: now.addingTimeInterval(100), detail: "a", key: now, now: now)
+        reminders.schedule(kind: .alarmsCoverage, at: now.addingTimeInterval(week + 100), detail: "a",
+                           key: now.addingTimeInterval(week), now: now.addingTimeInterval(week))
         XCTAssertEqual(center.addCount, 2)
     }
 }

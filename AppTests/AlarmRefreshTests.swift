@@ -66,4 +66,39 @@ final class AlarmRefreshTests: XCTestCase {
         let text = AlarmReminderText.detail(lastFireAt: monday7, calendar: cal, locale: Locale(identifier: "en_US_POSIX"))
         XCTAssertEqual(text, "Alarms after 07:00 Mon aren't on the strap")
     }
+
+    func testForcedRewriteWritesAnUnchangedPlanButStillHonoursTheGuard() {
+        let s = slot(1, in: 3600)
+        let loaded = LoadedAlarms(slots: [s], writtenAt: now)
+        let forced = AlarmRefreshDecision.decide(slotTestActive: false, plan: AlarmSlotPlan(slots: [s]), loaded: loaded,
+                                                 channelReady: true, forceRewrite: true, now: now)
+        XCTAssertEqual(forced, .write(AlarmSlotPlan(slots: [s])))
+        let soon = slot(1, in: 60)
+        let blocked = AlarmRefreshDecision.decide(slotTestActive: false, plan: AlarmSlotPlan(slots: [soon]),
+                                                  loaded: LoadedAlarms(slots: [soon], writtenAt: now),
+                                                  channelReady: true, forceRewrite: true, now: now)
+        guard case .blocked = blocked else { return XCTFail("expected blocked, got \(blocked)") }
+    }
+
+    func testSpentSlotsAreDroppedSoAReEnabledOneOffStaysOn() {
+        let oneOff = StrapAlarm(minutes: 7 * 60, weekdays: [], label: "Once")
+        let spent = PlannedSlot(slotId: 1, occurrence: AlarmOccurrence(
+            fireAt: now.addingTimeInterval(-AlarmPlanner.rewriteGuardAfterSeconds - 1), alarmIds: [oneOff.id], crescendo: false))
+        let fresh = slot(2, in: 3600)
+        let loaded = LoadedAlarms(slots: [spent, fresh], writtenAt: now)
+        // Before the fix the spent slot stayed matched, so turning the one-off back on switched it off again.
+        XCTAssertEqual(AlarmPlanner.expiredOneOffs(alarms: [oneOff], now: now, loaded: loaded), [oneOff.id])
+        let trimmed = AlarmAftermath.droppingSpent(loaded, now: now)
+        XCTAssertEqual(trimmed?.slots, [fresh])
+        XCTAssertEqual(AlarmPlanner.expiredOneOffs(alarms: [oneOff], now: now, loaded: trimmed), [])
+        XCTAssertNil(AlarmAftermath.droppingSpent(nil, now: now))
+    }
+
+    func testRingingClearsOnceTheGuardWindowIsOver() {
+        let occurrence = AlarmOccurrence(fireAt: now, alarmIds: [id], crescendo: false)
+        let end = AlarmPlanner.rewriteGuardAfterSeconds
+        XCTAssertEqual(AlarmAftermath.ringing(occurrence, now: now.addingTimeInterval(end)), occurrence)
+        XCTAssertNil(AlarmAftermath.ringing(occurrence, now: now.addingTimeInterval(end + 1)))
+        XCTAssertNil(AlarmAftermath.ringing(nil, now: now))
+    }
 }

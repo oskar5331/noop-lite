@@ -52,7 +52,8 @@ final class AppModel: ObservableObject {
     @Published var alarms: [StrapAlarm] {
         didSet { alarmBook.saveAlarms(alarms) }
     }
-    /// What the strap holds, from our own acknowledged writes. Written only by `AppModel+Alarms` and the probes.
+    /// What the strap holds: recorded when the writes are sent while connected (nothing reads the strap back, so
+    /// they are not acknowledged). Written only by `AppModel+Alarms` and the probes.
     @Published var loadedAlarms: LoadedAlarms? {
         didSet { alarmBook.saveLoaded(loadedAlarms) }
     }
@@ -134,7 +135,7 @@ final class AppModel: ObservableObject {
         self.alarmBook = book
         alarms = book.loadAlarms()
         loadedAlarms = book.loadLoaded()
-        reminders = Reminders(center: SystemReminderCenter(), defaults: d, log: alarmLog)
+        reminders = Reminders(center: SystemReminderCenter(log: alarmLog), defaults: d, log: alarmLog)
         alarmMirror = AlarmMirror(defaults: d, log: alarmLog)
         let ble = BLEManager(state: live, deviceId: "my-whoop")
         self.ble = ble
@@ -197,6 +198,9 @@ final class AppModel: ObservableObject {
     private func handleDoubleTap(strapTs: Int?) {
         let now = Date()
         doubleTapCount += 1
+        // Event 57 is not reliable live on the 5.0, so a double-tap stops the phone backup of the alarm that is
+        // about to ring or just rang, whether or not `ringing` was set.
+        if let rung = AlarmFiredMatch.occurrence(in: loadedAlarms, now: now) { alarmMirror.cancel(for: rung) }
         if ringing != nil { stopRinging() }
         live.append(log: Self.stamped("Probe: DOUBLE_TAP received (#\(doubleTapCount) this run)"))
         if workout.active != nil {

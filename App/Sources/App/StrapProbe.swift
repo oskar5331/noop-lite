@@ -59,6 +59,7 @@ extension AppModel {
     func probeReboot() {
         live.append(log: Self.stamped("Probe: reboot requested"))
         ble.rebootStrap()
+        loadedAlarms = nil   // a reboot may clear the slots; the next refresh loads the list again
     }
 
     func probeReadAlarm() {
@@ -89,6 +90,7 @@ extension AppModel {
         let plan = AlarmSlotTestPlan.make(kind, now: Date())
         live.append(log: Self.stamped("Probe: slot test \(kind.name) start"))
         ble.disableStrapAlarm()
+        loadedAlarms = nil   // the strap no longer holds the list; if the app dies mid-test the next launch re-arms it
         slotTestActiveUntil = plan.endDate
         for step in plan.steps {
             let time = Self.logTimeFormatter.string(from: step.fireAt)
@@ -151,6 +153,7 @@ extension AppModel {
             "Probe: effect alarm plan: slot \(step.slotId) at \(Self.logTimeFormatter.string(from: step.fireAt)), "
             + HapticStepEncoder.describe(steps) + (loops ? ", loop 30 s" : ", once")))
         ble.disableStrapAlarm()
+        loadedAlarms = nil   // as in the slot test: a kill mid-test must not leave the list unarmed
         slotTestActiveUntil = end
         ble.armStrapAlarmSlot(step.slotId, at: step.fireAt, pattern: step.pattern, label: step.label)
         scheduleSlotTestExpiry(at: end)

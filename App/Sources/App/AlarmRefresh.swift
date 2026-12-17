@@ -19,9 +19,9 @@ enum AlarmRefreshDecision: Equatable {
     static let afterFireRefreshSeconds: TimeInterval = 90
 
     static func decide(slotTestActive: Bool, plan: AlarmSlotPlan, loaded: LoadedAlarms?,
-                       channelReady: Bool, now: Date) -> AlarmRefreshDecision {
+                       channelReady: Bool, forceRewrite: Bool = false, now: Date) -> AlarmRefreshDecision {
         if slotTestActive { return .slotTestActive }
-        guard AlarmPlanner.needsRewrite(plan: plan, loaded: loaded) else { return .upToDate }
+        guard forceRewrite || AlarmPlanner.needsRewrite(plan: plan, loaded: loaded) else { return .upToDate }
         if AlarmPlanner.isRewriteBlocked(loaded: loaded, now: now) {
             return .blocked(retryAt: blockedUntil(loaded: loaded, now: now))
         }
@@ -60,6 +60,27 @@ enum AlarmFiredMatch {
             .map(\.occurrence)
             .filter { abs($0.fireAt.timeIntervalSince(now)) <= windowSeconds }
             .min { abs($0.fireAt.timeIntervalSince(now)) < abs($1.fireAt.timeIntervalSince(now)) }
+    }
+}
+
+/// Pure rules for what the app remembers about slots that have already rung.
+enum AlarmAftermath {
+    /// Slots whose ring and post-fire guard are over. Dropped from `LoadedAlarms` once their one-offs are retired,
+    /// so a one-off the user turns back on is not matched to the old slot and switched off again.
+    static func droppingSpent(_ loaded: LoadedAlarms?, now: Date) -> LoadedAlarms? {
+        guard let loaded else { return nil }
+        let live = loaded.slots.filter {
+            $0.occurrence.fireAt.addingTimeInterval(AlarmPlanner.rewriteGuardAfterSeconds) >= now
+        }
+        return live.count == loaded.slots.count ? loaded : LoadedAlarms(slots: live, writtenAt: loaded.writtenAt)
+    }
+
+    /// The ring state after time passes: event 57 is not reliable live and a double-tap may never come, so a
+    /// ringing alarm ends by itself once its guard window is over (the +90 s wake timer calls this).
+    static func ringing(_ ringing: AlarmOccurrence?, now: Date) -> AlarmOccurrence? {
+        guard let ringing else { return nil }
+        let end = ringing.fireAt.addingTimeInterval(AlarmPlanner.rewriteGuardAfterSeconds)
+        return now > end ? nil : ringing
     }
 }
 

@@ -13,9 +13,7 @@ extension AppModel {
         // #34 / #730: apply once a connect has SETTLED (cmd-notify confirmed), never mid-handshake.
         live.$connectSettled.dropFirst().sink { [weak self] _ in
             guard let self else { return }
-            // A disarm dropped while offline leaves the strap in an unknown state: rewrite everything.
-            if self.ble.disarmPending { self.loadedAlarms = nil }
-            self.refreshAlarms(reason: "connected")
+            self.refreshAlarms(reason: "connected", forceRewrite: true)
         }.store(in: &cancellables)
         live.$lastSyncedAt.dropFirst().removeDuplicates().sink { [weak self] _ in
             self?.refreshAlarms(reason: "sync finished")
@@ -53,13 +51,21 @@ extension AppModel {
     // MARK: - Refresh
 
     /// Brings the strap in line with the list. Safe to call often: it writes only when the plan changed.
-    func refreshAlarms(reason: String, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) {
+    /// `forceRewrite` writes even when the plan equals what we recorded, because nothing reads the strap back: a
+    /// connect re-applies the whole list (upstream #34 / #730). The rewrite guard still holds.
+    func refreshAlarms(reason: String, forceRewrite: Bool = false, now: Date = Date(),
+                       calendar: Calendar = .autoupdatingCurrent) {
         let testActive = AlarmSlotTestPlan.isActive(until: slotTestActiveUntil, now: now)
         // Before planning: a rewrite drops the past slots, and then their one-offs could no longer be matched.
-        if !testActive { retireFinishedAlarms(now: now) }
+        if !testActive {
+            retireFinishedAlarms(now: now)
+            loadedAlarms = AlarmAftermath.droppingSpent(loadedAlarms, now: now)
+            ringing = AlarmAftermath.ringing(ringing, now: now)
+        }
         let plan = AlarmPlanner.plan(alarms: alarms, now: now, calendar: calendar)
         let decision = AlarmRefreshDecision.decide(slotTestActive: testActive, plan: plan, loaded: loadedAlarms,
-                                                   channelReady: ble.commandChannelReady, now: now)
+                                                   channelReady: ble.commandChannelReady, forceRewrite: forceRewrite,
+                                                   now: now)
         switch decision {
         case .slotTestActive:
             live.append(log: Self.stamped("Alarm: list not applied, an alarm slot test is running"))
@@ -107,7 +113,7 @@ extension AppModel {
            let last = loadedAlarms?.lastFireAt {
             reminders.schedule(kind: .alarmsCoverage, at: date,
                                detail: AlarmReminderText.detail(lastFireAt: last, calendar: calendar, locale: .current),
-                               now: now)
+                               key: last, now: now)
         } else {
             reminders.cancel(kind: .alarmsCoverage)
         }
@@ -127,14 +133,20 @@ extension AppModel {
     // MARK: - Hero
 
     /// The next alarm that will ring, for the hero.
-    var nextOccurrence: AlarmOccurrence? {
-        AlarmPlanner.occurrences(of: alarms, after: Date(), limit: 1, calendar: .autoupdatingCurrent).first
+    func nextOccurrence(now: Date, calendar: Calendar = .autoupdatingCurrent) -> AlarmOccurrence? {
+        AlarmPlanner.occurrences(of: alarms, after: now, limit: 1, calendar: calendar).first
     }
 
+    /// Convenience for a view that does not drive its own clock.
+    var nextOccurrence: AlarmOccurrence? { nextOccurrence(now: Date()) }
+
     /// True when the next alarm is not on the strap (not connected yet, or the list changed offline).
-    var alarmsNotSet: Bool {
-        AlarmPlanner.alarmsNotSet(alarms: alarms, loaded: loadedAlarms, now: Date(), calendar: .autoupdatingCurrent)
+    func alarmsNotSet(now: Date, calendar: Calendar = .autoupdatingCurrent) -> Bool {
+        AlarmPlanner.alarmsNotSet(alarms: alarms, loaded: loadedAlarms, now: now, calendar: calendar)
     }
+
+    /// Convenience for a view that does not drive its own clock.
+    var alarmsNotSet: Bool { alarmsNotSet(now: Date()) }
 
     // MARK: - Editing
 

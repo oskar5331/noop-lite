@@ -10,6 +10,7 @@ final class AlarmListWriteTests: XCTestCase {
 
     func testTwoAlarmsWriteDisableThenSlotsOneAndTwo() async throws {
         let (store, dir) = try await makeTempStore()
+        // bypass: best-effort removal of a temp dir; a leftover costs nothing.
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
         let ble = BLEManager(state: LiveState(), deviceId: "test-whoop")
         await ble.attachStore(store)

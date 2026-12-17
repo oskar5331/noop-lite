@@ -23,6 +23,8 @@ final class Reminders {
     private struct Scheduled: Codable, Equatable {
         var fireAt: Date
         var detail: String?
+        /// Identifies the coverage this reminder is about; the same text a week later is a new reminder.
+        var key: Date?
     }
 
     private let center: ReminderCenter
@@ -44,17 +46,19 @@ final class Reminders {
 
     func requestAuthorization() {
         center.requestAuthorization { [log] granted, error in
-            log(error.map { "Reminders: notification permission failed: \($0)" }
-                ?? "Reminders: notification permission \(granted ? "granted" : "denied")")
+            let line = error.map { "Reminders: notification permission failed: \($0)" }
+                ?? "Reminders: notification permission \(granted ? "granted" : "denied")"
+            Task { @MainActor in log(line) }
         }
     }
 
-    /// Replaces any pending reminder of this kind. A reminder with the same text that already fired is not
-    /// raised again: refreshes run every sync and would otherwise repeat it.
-    func schedule(kind: ReminderKind, at date: Date, detail: String?, now: Date) {
+    /// Replaces any pending reminder of this kind. A reminder with the same `key` that already fired is not
+    /// raised again: refreshes run every sync and would otherwise repeat it. A new key (e.g. the coverage end a
+    /// week later) is a new reminder even when its text is identical.
+    func schedule(kind: ReminderKind, at date: Date, detail: String?, key: Date, now: Date) {
         var all = stored()
-        let next = Scheduled(fireAt: date, detail: detail)
-        if let previous = all[kind.rawValue], previous.detail == detail,
+        let next = Scheduled(fireAt: date, detail: detail, key: key)
+        if let previous = all[kind.rawValue], previous.key == key,
            previous.fireAt == date || previous.fireAt <= now { return }
         let id = Self.identifier(for: kind)
         center.remove(identifier: id)
@@ -93,6 +97,9 @@ final class Reminders {
 
 /// The real center. A date at or before now cannot trigger a calendar notification, so it fires after a short delay.
 struct SystemReminderCenter: ReminderCenter {
+    /// Called on the main actor: the completion handler below arrives on a system queue.
+    let log: (String) -> Void
+
     /// UNCalendarNotificationTrigger never fires for a past date; this is the smallest delay the system accepts.
     static let minimumLeadSeconds: TimeInterval = 5
 
@@ -110,7 +117,7 @@ struct SystemReminderCenter: ReminderCenter {
         }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: content,
                                                                      trigger: trigger)) { error in
-            if let error { NSLog("noop-lite reminder add failed: \(error)") }
+            if let error { Task { @MainActor in log("Reminders: add failed: \(error)") } }
         }
     }
 

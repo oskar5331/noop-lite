@@ -31,7 +31,8 @@ enum AlarmMirrorPlan {
     }
 
     /// `cancel`: existing backups no longer wanted that have not rung yet (a ringing one is left alone).
-    /// `keep`: existing backups still wanted. `add`: wanted ones missing.
+    /// `keep`: existing backups still wanted. `add`: wanted ones missing whose strap alarm has not fired yet (a
+    /// backup cancelled by a double-tap stays gone while its 60 s window is still open).
     static func diff(desired: [(fireAt: Date, title: String)], existing: [MirrorAlarm], now: Date)
         -> (cancel: [MirrorAlarm], keep: [MirrorAlarm], add: [(fireAt: Date, title: String)]) {
         var cancel: [MirrorAlarm] = [], keep: [MirrorAlarm] = []
@@ -44,7 +45,7 @@ enum AlarmMirrorPlan {
                 cancel.append(alarm)
             }
         }
-        return (cancel, keep, missing)
+        return (cancel, keep, missing.filter { $0.fireAt > now })
     }
 }
 
@@ -70,6 +71,8 @@ final class AlarmMirror {
     private let log: (String) -> Void
     private var scheduler: PhoneAlarmScheduler?
     private var resolved = false
+    /// Occurrences whose backup is being scheduled; stops a second refresh from adding it twice.
+    private var scheduling: Set<Date> = []
 
     init(defaults: UserDefaults, log: @escaping (String) -> Void) {
         self.defaults = defaults
@@ -97,11 +100,17 @@ final class AlarmMirror {
         let change = AlarmMirrorPlan.diff(desired: wanted, existing: stored(), now: now)
         for alarm in change.cancel { cancelNow(alarm, with: backend) }
         var kept = change.keep
-        for item in change.add {
+        for item in change.add where !scheduling.contains(item.fireAt) {
+            scheduling.insert(item.fireAt)
             let alarm = MirrorAlarm(id: UUID(), occurrenceFireAt: item.fireAt, title: item.title)
-            kept.append(alarm)
-            Task { [log] in
-                do { try await backend.schedule(id: alarm.id, at: alarm.ringsAt, title: alarm.title) } catch {
+            // Saved only once scheduled: a failure leaves it unsaved, so the next refresh retries.
+            Task { @MainActor [weak self, log] in
+                defer { self?.scheduling.remove(alarm.occurrenceFireAt) }
+                do {
+                    try await backend.schedule(id: alarm.id, at: alarm.ringsAt, title: alarm.title)
+                    guard let self else { return }
+                    self.save(self.stored() + [alarm])
+                } catch {
                     log("Alarm: phone backup not scheduled: \(error)")
                 }
             }

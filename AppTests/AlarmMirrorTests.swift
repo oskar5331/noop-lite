@@ -34,4 +34,11 @@ final class AlarmMirrorTests: XCTestCase {
         XCTAssertEqual(diff.add.map(\.fireAt), [now.addingTimeInterval(1800)])
         XCTAssertEqual(kept.ringsAt, now.addingTimeInterval(600 + AlarmMirrorPlan.backupDelaySeconds))
     }
+
+    func testNoBackupIsAddedOnceTheStrapAlarmFired() {
+        // After a double-tap cancelled the backup, a refresh inside its 60 s window must not bring it back.
+        let wanted = [(fireAt: now.addingTimeInterval(-10), title: "Alarm")]
+        let diff = AlarmMirrorPlan.diff(desired: wanted, existing: [], now: now)
+        XCTAssertTrue(diff.add.isEmpty)
+    }
 }
