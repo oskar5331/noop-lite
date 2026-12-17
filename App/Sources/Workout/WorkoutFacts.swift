@@ -23,7 +23,10 @@ struct WorkoutFacts: Equatable {
         return WorkoutFacts(sampleCount: times.count, maxGapSeconds: maxGap, gapsOverThreshold: over)
     }
 
-    var logLine: String {
-        "Workout: \(sampleCount) HR samples, max gap \(maxGapSeconds) s, gaps over \(Self.gapThresholdSeconds) s: \(gapsOverThreshold)"
+    /// "160 HR samples, max gap 42 s, gaps over 5 s: 15".
+    var summary: String {
+        "\(sampleCount) HR samples, max gap \(maxGapSeconds) s, gaps over \(Self.gapThresholdSeconds) s: \(gapsOverThreshold)"
     }
+
+    var logLine: String { "Workout: " + summary }
 }

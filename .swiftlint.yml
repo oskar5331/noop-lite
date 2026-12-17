@@ -29,8 +29,11 @@ included:
   - App/Sources/Data/HRCoverage.swift
   - App/Sources/Data/StepTotals.swift
   - App/Sources/Data/SqueezeAxis.swift
+  - App/Sources/Data/WorkoutDynamicAxis.swift
   - App/Sources/Data/LivePlot.swift
   - App/Sources/App/GlanceLogic.swift
+  - App/Sources/App/WorkoutDetail.swift
+  - App/Sources/App/AppModel+WorkoutUI.swift
   - App/Sources/Workout
   - App/Widgets
   - App/Shared
@@ -59,12 +62,18 @@ included:
   - AppTests/StreamDiagnosticsTests.swift
   - AppTests/GlanceLogicTests.swift
   - AppTests/SqueezeAxisTests.swift
+  - AppTests/WorkoutDynamicAxisTests.swift
+  - AppTests/RestCueScheduleTests.swift
+  - AppTests/WorkoutTickThrottleTests.swift
+  - AppTests/LiveActivityIntentTests.swift
   - AppTests/ThemeTokensTests.swift
   - AppTests/WorkoutSetupTests.swift
   - AppTests/RestTimerTests.swift
   - AppTests/ActiveWorkoutStateTests.swift
   - AppTests/WorkoutTextTests.swift
+  - AppTests/PostSyncRecountTests.swift
   - AppTests/WorkoutFactsTests.swift
+  - AppTests/WorkoutDetailTests.swift
   - AppTests/DoubleTapDelayTests.swift
   - AppTests/WorkoutRecentsTests.swift
   - AppTests/WorkoutRealtimeTests.swift

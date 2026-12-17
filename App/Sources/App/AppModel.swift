@@ -108,6 +108,9 @@ final class AppModel: ObservableObject {
     }
     /// True while the app is in the foreground (Live mode).
     private(set) var appActive = false
+    /// Paces the workout's clock tick, which strap frames and a foreground timer both drive.
+    private var workoutTickThrottle = WorkoutTickThrottle()
+    private var workoutClock: Timer?
     /// Double-taps the strap reported live since launch (Strap test screen readout).
     @Published var doubleTapCount = 0
 
@@ -171,11 +174,28 @@ final class AppModel: ObservableObject {
         // Live HR drives the workout's max / rest timer; BLE notifications wake the app, so this also runs locked.
         live.$heartRate.sink { [weak self] bpm in self?.workout.tick(now: Date(), bpm: bpm) }.store(in: &cancellables)
         // Live Activity follows the recorder; iOS starts it only in the foreground (`enterLiveMode`).
-        // Keyed on the workout id: marks and rest timers re-publish `active` without starting anything new.
-        workout.$active.map { $0?.workoutId }.removeDuplicates().dropFirst().sink { [weak self] _ in
+        // Marks and rest timers re-publish `active`; the reducer turns an unchanged workout id into `.none`.
+        // The sink reads the value it is handed, never `workout.active`: `$active` fires in willSet, so that
+        // property still holds the previous workout (the activity started at End and ended at Start).
+        workout.$active.dropFirst().sink { [weak self] state in
             guard let self else { return }
-            guard let state = self.workout.active else { return self.workoutLiveActivity.end() }
-            self.workoutLiveActivity.start(activity: state.activity, startedAt: state.startedAt, bpm: self.workout.currentBpm)
+            switch LiveActivityIntent.onWorkoutChange(previousId: self.liveActivityWorkoutId, newId: state?.workoutId) {
+            case .end: self.workoutLiveActivity.end()
+            case .start:
+                guard let state else { return }
+                self.workoutLiveActivity.start(activity: state.activity, startedAt: state.startedAt, bpm: self.workout.currentBpm)
+            case .none, .ensureRunning: break
+            }
+            self.liveActivityWorkoutId = state?.workoutId
+            // The value handed in, not `workout.active` (willSet): the clock runs only while recording in the foreground.
+            if state == nil { self.stopWorkoutClock() } else if self.appActive, self.workoutClock == nil { self.startWorkoutClock() }
+        }.store(in: &cancellables)
+        // Frames arrive while locked too, so the rest cues stay on time between HR samples.
+        live.onFrameRouted = { [weak self] in self?.clockTick() }
+        // Rest of a recorded workout: re-count its HR once the sync requested at End completes.
+        live.$lastSyncedAt.dropFirst().removeDuplicates().sink { [weak self] _ in
+            guard let self else { return }
+            Task { await self.workout.historySyncCompleted(now: Date()) }
         }.store(in: &cancellables)
         workout.$currentBpm.sink { [weak self] bpm in self?.workoutLiveActivity.update(bpm: bpm) }.store(in: &cancellables)
         // #1303: the strap can re-key onto its serial identity; the read side follows it.
@@ -197,6 +217,17 @@ final class AppModel: ObservableObject {
         // answer "does a 5.0 report double-tap at all?"; then it marks an active workout and feeds the test.
         live.onDoubleTap = { [weak self] strapTs in self?.handleDoubleTap(strapTs: strapTs) }
         startDebugLog()
+    }
+
+    /// Last workout id the Live Activity was told about (nil = none open).
+    private var liveActivityWorkoutId: Int64?
+
+    /// Feeds the recorder's clock (rest cues) without a heart rate; throttled, only while a workout records.
+    private func clockTick() {
+        guard workout.active != nil else { return }
+        let now = Date()
+        guard workoutTickThrottle.shouldRun(now: now) else { return }
+        workout.tick(now: now, bpm: nil)
     }
 
     private func handleDoubleTap(strapTs: Int?) {
@@ -252,21 +283,37 @@ final class AppModel: ObservableObject {
 
     // MARK: - Live mode (app in the foreground)
 
+    /// The 0.25 s clock behind the rest cues; invalidates first so it can never run twice.
+    private func startWorkoutClock() {
+        workoutClock?.invalidate()
+        workoutClock = Timer.scheduledTimer(withTimeInterval: WorkoutTickThrottle.timerIntervalSeconds, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.clockTick() }
+        }
+    }
+
+    private func stopWorkoutClock() {
+        workoutClock?.invalidate()
+        workoutClock = nil
+    }
+
     /// The app came to the foreground: ask for the full live stream, plus motion if enabled.
     func enterLiveMode() {
         appActive = true
         ble.startRealtime()
         if liveMotion { ble.startLiveMotion() }
         refreshAlarms(reason: "app foreground")
-        if let state = workout.active {
+        if LiveActivityIntent.onForeground(workoutId: workout.active?.workoutId) == .ensureRunning,
+           let state = workout.active {
             workoutLiveActivity.ensureRunning(activity: state.activity, startedAt: state.startedAt, bpm: workout.currentBpm)
         }
+        if workout.active != nil { startWorkoutClock() }
         debugLogger?.record(.state, "live mode on (motion \(liveMotion ? "on" : "off"))")
     }
 
     /// The app left the foreground: drop the heavy streams. Continuous sync keeps HR + R-R flowing.
     func exitLiveMode() {
         appActive = false
+        stopWorkoutClock()
         ble.stopLiveMotion()
         ble.stopRealtime()
         debugLogger?.record(.state, "live mode off")

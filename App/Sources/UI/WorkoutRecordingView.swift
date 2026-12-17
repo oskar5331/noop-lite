@@ -1,43 +1,39 @@
 import SwiftUI
 import UIKit
 
-/// The recording screen (full-screen cover): live heart rate, elapsed time, the graph, Mark, and a
-/// held End. The chevron minimizes without ending; RootView closes the cover when the workout ends.
+/// The recording screen (full-screen cover): live heart rate, elapsed time and max, a range picker and
+/// the graph, the rest countdown, Mark, and a held End. The chevron minimizes without ending; RootView closes the cover when the workout ends.
 struct WorkoutRecordingView: View {
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var live: LiveState
     @ObservedObject var workout: WorkoutRecorder
-    @State private var range: LiveRange = .squeezed
+    /// Called with the workout's id just before End, so the caller can show its overview afterwards.
+    var onEnding: (Int64) -> Void = { _ in }
+    @State private var range: WorkoutGraphRange = .dynamic
     @State private var ending = false
 
-    /// The recorder's countdown and rest timer advance once a second.
+    /// Re-evaluates the recorder's clock once a second while the cover is showing; the rest cues
+    /// themselves ride the app's 0.25 s timer and strap frames.
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
-    /// This screen calls the squeezed range Dynamic; the Live screen keeps its own name for it.
-    private static let ranges: [LiveRange] = [.squeezed, .fiveMinutes, .tenMinutes]
-    private static func rangeTitle(_ range: LiveRange) -> String {
-        range == .squeezed ? "Dynamic" : range.title
-    }
-
+    /// Fixed layout, no scrolling: everything fits an iPhone 13 to 15 screen.
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: ThemeSpace.s4) {
             topBar
             if let active = workout.active {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: ThemeSpace.s5) {
-                        header(active)
-                        readout(active)
-                        SegmentedControl(label: "Range", options: Self.ranges, title: Self.rangeTitle,
-                                         selection: $range)
-                        HRGraphCard(range: range, since: active.startedAt)
-                        info(active)
-                    }
-                    .padding(.horizontal, ThemeSpace.s5)
+                VStack(alignment: .leading, spacing: ThemeSpace.s4) {
+                    header(active)
+                    readout(active)
+                    SegmentedControl(label: "Range", options: WorkoutGraphRange.allCases, title: \.title,
+                                     selection: $range)
+                    HRGraphCard(title: range.title, makeAxis: range.makeAxis, axisKey: AnyHashable(range),
+                                since: active.startedAt)
+                    info(active)
                 }
-            } else {
-                Spacer()
+                .padding(.horizontal, ThemeSpace.s5)
             }
+            Spacer(minLength: 0)
             actions
         }
         .background(theme.bg.ignoresSafeArea())
@@ -74,10 +70,12 @@ struct WorkoutRecordingView: View {
     }
 
     private func readout(_ active: ActiveWorkoutState) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: ThemeSpace.s2) {
+        HStack(alignment: .lastTextBaseline, spacing: ThemeSpace.s2) {
             Text(live.heartRate.map(String.init) ?? "--")
                 .textStyle(ThemeType.displayLarge)
                 .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(ComponentMetrics.displayMinScale)
             Text("bpm").textStyle(ThemeType.callout).foregroundStyle(theme.inkMuted)
             Spacer(minLength: ThemeSpace.s2)
             VStack(alignment: .trailing, spacing: ThemeSpace.s1) {
@@ -101,25 +99,28 @@ struct WorkoutRecordingView: View {
                 ResultChip(kind: .waiting, text: "Rest \(WorkoutText.restCountdown(remaining))")
             }
         }
+        .frame(minHeight: ComponentMetrics.chipHeight)
     }
 
     private var markText: String { workout.markCount == 1 ? "1 mark" : "\(workout.markCount) marks" }
 
     private var actions: some View {
-        VStack(spacing: ThemeSpace.s3) {
+        HStack(spacing: ThemeSpace.s3) {
             Button("Mark") { Task { await workout.mark(source: .button, strapTs: nil, now: Date()) } }
                 .buttonStyle(.primary)
             HoldToConfirmButton(title: "End", hint: "hold", onConfirm: end)
         }
         .padding(.horizontal, ThemeSpace.s5)
-        .padding(.vertical, ThemeSpace.s3)
+        .padding(.bottom, ThemeSpace.s3)
     }
 
     private func end() {
-        guard !ending else { return }
+        guard !ending, let id = workout.active?.workoutId else { return }
         ending = true
+        let syncWasRunning = live.backfilling
+        onEnding(id)
         Task {
-            await workout.end(now: Date())
+            await workout.end(now: Date(), syncInProgress: syncWasRunning)
             ending = false   // still recording if the store refused; RootView closes the cover otherwise
         }
     }

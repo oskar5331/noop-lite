@@ -309,7 +309,13 @@ public final class LiveState: ObservableObject {
 
     /// Stamp the last-frame instant (#987). One plain Int write per routed frame; called by FrameRouter
     /// after the CRC guard so bad bytes never count as liveness.
-    public func noteFrameRouted(now: Int = Int(Date().timeIntervalSince1970)) { lastFrameAtUnix = now }
+    public func noteFrameRouted(now: Int = Int(Date().timeIntervalSince1970)) {
+        lastFrameAtUnix = now
+        onFrameRouted?()
+    }
+
+    /// noop-lite: called per routed frame (unpublished, so no render churn) to clock a running workout.
+    public var onFrameRouted: (() -> Void)?
 
 
 

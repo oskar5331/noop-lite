@@ -2,12 +2,15 @@ import SwiftUI
 import Charts
 
 /// The heart rate graph of the Live and workout screens: the session buffer (optionally only from
-/// `since` on) drawn on a `LiveRange` time axis, rebuilt once a second. Each range's axis is a
-/// `LiveTimeAxis` strategy.
+/// `since` on) drawn on a `LiveTimeAxis`, rebuilt once a second. The Live screen picks the axis by
+/// `LiveRange`, the workout recording by `WorkoutGraphRange`.
 struct HRGraphCard: View {
     @Environment(\.theme) private var theme
     @EnvironmentObject private var live: LiveState
-    let range: LiveRange
+    let title: String
+    let makeAxis: () -> any LiveTimeAxis
+    /// A new key means a different range: the axis is made afresh.
+    let axisKey: AnyHashable
     /// Only samples from this moment on (a workout's start); nil draws the whole session.
     var since: Date?
     @State private var axis: any LiveTimeAxis
@@ -18,18 +21,24 @@ struct HRGraphCard: View {
     static let refreshSeconds: TimeInterval = 1
     private let tick = Timer.publish(every: HRGraphCard.refreshSeconds, on: .main, in: .common).autoconnect()
 
-    init(range: LiveRange, since: Date? = nil) {
-        self.range = range
+    init(title: String, makeAxis: @escaping () -> any LiveTimeAxis, axisKey: AnyHashable, since: Date? = nil) {
+        self.title = title
+        self.makeAxis = makeAxis
+        self.axisKey = axisKey
         self.since = since
-        _axis = State(initialValue: range.makeAxis())
+        _axis = State(initialValue: makeAxis())
+    }
+
+    init(range: LiveRange, since: Date? = nil) {
+        self.init(title: range.title, makeAxis: range.makeAxis, axisKey: AnyHashable(range), since: since)
     }
 
     var body: some View {
         Card { chart }
             .onAppear(perform: redraw)
             .onReceive(tick) { _ in redraw() }
-            .onChange(of: range) { _, newRange in
-                axis = newRange.makeAxis()
+            .onChange(of: axisKey) {
+                axis = makeAxis()
                 redraw()
             }
             .onChange(of: chartWidth) { _, _ in redraw() }
@@ -43,7 +52,7 @@ struct HRGraphCard: View {
 
     private var chart: some View {
         Group {
-            if let plot, plot.points.count >= 2 {
+            if let plot, !plot.points.isEmpty {
                 LiveHRChart(plot: plot)
             } else {
                 Text("--")
@@ -58,7 +67,7 @@ struct HRGraphCard: View {
                 .onChange(of: geo.size.width) { _, w in chartWidth = w }
         })
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Heart rate, \(range.title)")
+        .accessibilityLabel("Heart rate, \(title)")
     }
 }
 
@@ -68,11 +77,20 @@ private struct LiveHRChart: View {
     let plot: LivePlot
 
     var body: some View {
-        Chart(Array(plot.points.enumerated()), id: \.offset) { _, p in
-            LineMark(x: .value("Time", p.x), y: .value("bpm", p.bpm), series: .value("Segment", p.segment))
-                .interpolationMethod(.monotone)
-                .lineStyle(StrokeStyle(lineWidth: ComponentMetrics.chartLine, lineCap: .round, lineJoin: .round))
-                .foregroundStyle(theme.heart)
+        let points = plot.points
+        let lone = PlotSegments.lone(points)
+        Chart {
+            ForEach(Array(points.enumerated()), id: \.offset) { _, p in
+                LineMark(x: .value("Time", p.x), y: .value("bpm", p.bpm), series: .value("Segment", p.segment))
+                    .interpolationMethod(.monotone)
+                    .lineStyle(StrokeStyle(lineWidth: ComponentMetrics.chartLine, lineCap: .round, lineJoin: .round))
+                    .foregroundStyle(theme.heart)
+            }
+            ForEach(Array(lone.enumerated()), id: \.offset) { _, p in
+                PointMark(x: .value("Time", p.x), y: .value("bpm", p.bpm))
+                    .symbolSize(ComponentMetrics.sparklineDotArea)
+                    .foregroundStyle(theme.heart)
+            }
         }
         .chartXScale(domain: 0.0...1.0)
         .chartYScale(domain: plot.yRange)

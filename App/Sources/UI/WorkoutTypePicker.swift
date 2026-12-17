@@ -6,6 +6,7 @@ struct WorkoutTypePicker: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var selection: String?
     @State private var query = ""
+    @FocusState private var searchFocused: Bool
     @State private var recents = WorkoutRecents.recent(UserDefaults.standard)
 
     private var isSearching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -15,6 +16,42 @@ struct WorkoutTypePicker: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            searchField
+            list
+        }
+        .background(theme.bg.ignoresSafeArea())
+        .navigationTitle("Activity")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var searchField: some View {
+        HStack(spacing: ThemeSpace.s2) {
+            Image(systemName: "magnifyingglass").foregroundStyle(theme.inkMuted).accessibilityHidden(true)
+            TextField("Search \(WorkoutCatalog.all.count) types", text: $query)
+                .textStyle(ThemeType.body)
+                .foregroundStyle(theme.ink)
+                .focused($searchFocused)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .onSubmit { searchFocused = false }
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(theme.inkMuted)
+                        .frame(width: ThemeSize.touchMin, height: ThemeSize.touchMin)
+                }
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.leading, ThemeSpace.s3)
+        .frame(minHeight: ThemeSize.touchMin)
+        .background(theme.surface, in: RoundedRectangle(cornerRadius: ThemeRadius.md, style: .continuous))
+        .padding(.horizontal, ThemeSpace.s5)
+        .padding(.top, ThemeSpace.s3)
+    }
+
+    private var list: some View {
         List {
             if !isSearching && !recents.isEmpty { recentSection }
             ForEach(sections, id: \.letter) { section in
@@ -27,10 +64,7 @@ struct WorkoutTypePicker: View {
             }
         }
         .groupedList()
-        .navigationTitle("Activity")
-        .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
-                    prompt: "Search workout types")
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private var recentSection: some View {
@@ -76,6 +110,7 @@ struct WorkoutTypePicker: View {
     }
 
     private func pick(_ name: String) {
+        searchFocused = false
         selection = name
         dismiss()
     }
