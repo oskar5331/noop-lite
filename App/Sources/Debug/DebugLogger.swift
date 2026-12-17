@@ -150,6 +150,7 @@ final class DebugLogger: @unchecked Sendable {
             }
             let plan = Retention.exportPlan(sessions: sessions, currentSession: sessionId)
             var out = "noop-lite debug log export\n"
+            out += "build: \(BuildLabel.current)\n"
             out += "exported: \(LogLine.isoStamp(clock().wall, timeZone: .current))\n"
             out += "current session: \(sessionId)\n"
             out += "sessions included (newest first): \(plan.included.joined(separator: ", "))\n"
@@ -173,17 +174,42 @@ final class DebugLogger: @unchecked Sendable {
     }
 
     /// Text for the clipboard: the open test from its start, or the last 30 minutes, newest 200 KB.
+    /// The 30 minutes reach back into earlier sessions too, since iOS often relaunches the app in the
+    /// background (a new session) in the middle of a test.
     func clipboardText() -> String {
         queue.sync {
             flushLocked()
             let since = openTest?.at ?? clock().wall.addingTimeInterval(-30 * 60)
-            let lines = recent.filter { $0.0 >= since }.map(\.1)
+            var lines = earlierSessionLinesLocked(since: since)
+            lines += recent.filter { $0.0 >= since }.map(\.1)
             let t = Retention.tail(lines, cap: Retention.maxClipboardBytes - 1024)
-            var head = "noop-lite debug log (clipboard) session \(sessionId)"
+            var head = "noop-lite debug log (clipboard) build \(BuildLabel.current), session \(sessionId)"
             head += openTest.map { ", test \($0.name)" } ?? ", last 30 min"
             if t.cut > 0 { head += ", \(t.cut) older lines cut (share the file for everything)" }
             return ([head] + headerLines + t.lines).joined(separator: "\n")
         }
+    }
+
+    /// Lines from earlier sessions' files written at or after `since`, oldest first, each session
+    /// introduced by a `--- session <id> ---` line.
+    private func earlierSessionLinesLocked(since: Date) -> [String] {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        var out: [String] = []
+        let files = listLocked().filter { $0.sessionId != sessionId && $0.modified >= since }
+            .sorted { $0.name < $1.name }
+        var lastSession: String?
+        for f in files {
+            guard let d = try? Data(contentsOf: directory.appendingPathComponent(f.name)) else { continue }
+            for line in String(decoding: d, as: UTF8.self).split(separator: "\n") {
+                guard let sp = line.firstIndex(of: " "), let t = iso.date(from: String(line[..<sp])), t >= since
+                else { continue }
+                if lastSession != f.sessionId { out.append("--- session \(f.sessionId) ---"); lastSession = f.sessionId }
+                out.append(String(line))
+            }
+        }
+        if lastSession != nil { out.append("--- session \(sessionId) ---") }
+        return out
     }
 
     /// Delete every debug log file. The open session restarts with a fresh header. Health data untouched.
@@ -316,12 +342,11 @@ final class DebugLogger: @unchecked Sendable {
     }
 
     private func headerText() -> String {
-        let info = Bundle.main.infoDictionary
         var lines = [
             "# noop-lite debug log",
             "format: \(LogLine.formatVersion)",
             "session: \(sessionId) part: \(part)",
-            "app: \(info?["CFBundleShortVersionString"] as? String ?? "?") build \(info?["CFBundleVersion"] as? String ?? "?") commit \(info?["NoopGitCommit"] as? String ?? "?")",
+            "app: \(BuildLabel.current) \(Bundle.main.bundleIdentifier ?? "")",
             "os: \(ProcessInfo.processInfo.operatingSystemVersionString)",
             "device: \(Self.deviceModel())",
             "timezone: \(TimeZone.current.identifier) \(LogLine.isoStamp(startWall, timeZone: .current).suffix(6))",

@@ -128,3 +128,16 @@ final class RetentionTests: XCTestCase {
         XCTAssertEqual(t.cut, 1)
     }
 }
+
+final class BuildLabelTests: XCTestCase {
+    func testCiBuildShowsRunAndShortCommit() {
+        XCTAssertEqual(BuildLabel.make(version: "0.1.0", build: "1", run: "42", commit: "74947d5abc"),
+                       "0.1.0 (1) · run 42 · 74947d5")
+    }
+
+    func testUnsetSettingsReadAsDev() {
+        XCTAssertEqual(BuildLabel.make(version: "0.1.0", build: "1", run: "$(NOOP_BUILD_RUN)", commit: ""),
+                       "0.1.0 (1) · dev")
+        XCTAssertEqual(BuildLabel.make(version: nil, build: nil, run: nil, commit: nil), "? · dev")
+    }
+}

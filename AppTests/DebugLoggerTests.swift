@@ -30,6 +30,9 @@ final class DebugLoggerTests: XCTestCase {
         XCTAssertTrue(export.contains(" BLE-TX → RUN_HAPTICS"))
         XCTAssertTrue(export.contains(" USER MARK #1"))
         XCTAssertTrue(export.contains("# noop-lite debug log"))
+        XCTAssertTrue(export.contains("build: \(BuildLabel.current)\n"))
+        XCTAssertTrue(export.contains("app: \(BuildLabel.current)"))
+        XCTAssertTrue(second.clipboardText().hasPrefix("noop-lite debug log (clipboard) build \(BuildLabel.current), session"))
     }
 
     func testFirmwareConsoleFragmentsAreJoined() throws {
@@ -66,6 +69,18 @@ final class DebugLoggerTests: XCTestCase {
         let all = log.clipboardText()
         XCTAssertTrue(all.contains("TEST-END Buzz result=unsure"))
         XCTAssertTrue(all.contains("TEST-END Alarm wake result=ok"))
+    }
+
+    func testClipboardReachesBackIntoTheSessionBeforeARelaunch() {
+        let first = DebugLogger(directory: dir, defaults: defaults)
+        first.note("before the relaunch")
+        first.flush()
+        let second = DebugLogger(directory: dir, defaults: defaults)
+        second.mark()
+        let clip = second.clipboardText()
+        XCTAssertTrue(clip.contains("USER NOTE before the relaunch"), clip)
+        XCTAssertTrue(clip.contains("--- session \(first.sessionId) ---"))
+        XCTAssertLessThan(clip.range(of: "NOTE before")!.lowerBound, clip.range(of: "MARK #1")!.lowerBound)
     }
 
     func testClearDeletesOnlyLogFilesAndRestartsTheSession() throws {

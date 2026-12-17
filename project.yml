@@ -32,6 +32,7 @@ targets:
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
         NoopGitCommit: $(NOOP_GIT_COMMIT)
+        NoopBuildRun: $(NOOP_BUILD_RUN)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIBackgroundModes: [bluetooth-central]

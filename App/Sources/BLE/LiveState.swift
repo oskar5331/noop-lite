@@ -1,4 +1,5 @@
 import Foundation
+import DebugLog
 import Combine
 import WhoopProtocol
 import WhoopStore
@@ -741,11 +742,7 @@ public final class LiveState: ObservableObject {
     /// Shared by both header builders on purpose: the two used to construct the same `App:` line
     /// independently, which is how a field goes into one export and not the other.
     nonisolated static var appIdentityLine: String {
-        let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
-        let build = info?["CFBundleVersion"] as? String ?? "?"
-        let bundleID = Bundle.main.bundleIdentifier ?? "?"
-        return "\(version) (\(build)) \(bundleID)"
+        "\(BuildLabel.current) \(Bundle.main.bundleIdentifier ?? "?")"
     }
 
     /// Scrub personal identifiers from a strap-log line so it's safe to share publicly (#445): BLE MAC
