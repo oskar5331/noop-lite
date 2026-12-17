@@ -81,24 +81,39 @@ extension MaverickHaptics {
     /// RUN_HAPTIC_PATTERN_MAVERICK, the 5/MG haptic command number (19).
     public static let runHapticPatternCommand: UInt8 = 0x13
 
-    /// 12-byte live body for a custom row: `[0x01] + 8 waveform bytes + [loopControl 0, 0] + [overallLoop 0]`.
-    /// overallLoop stays 0 (no repeats): 7 wedged the motor on a 5.0 (2026-12-16).
-    public static func customBuzz(steps: [HapticStep]) -> [UInt8] {
-        [customBuzzRevision] + HapticStepEncoder.bytes(for: steps) + noLoopControl + [noRepeatsOverallLoop]
+    /// 12-byte live body for a custom row: `[0x01] + 8 waveform bytes + [loopControl 0, 0] + [overallLoop]`.
+    /// overallLoop = plays - 1, with plays clamped to 1...`customBuzzMaxPlays`, so out-of-range input never
+    /// reaches the wire (overallLoop 7 wedged the motor on a 5.0 until reboot, 2026-12-16).
+    public static func customBuzz(steps: [HapticStep], plays: Int = 1) -> [UInt8] {
+        [customBuzzRevision] + HapticStepEncoder.bytes(for: steps) + noLoopControl
+            + [noRepeatsOverallLoop + UInt8(clampedPlays(plays) - 1)]
     }
+
+    /// `plays` clamped to 1...`customBuzzMaxPlays`; the app logs this so the log matches the wire.
+    public static func clampedPlays(_ plays: Int) -> Int {
+        min(max(plays, 1), customBuzzMaxPlays)
+    }
+
+    /// Most plays of one custom row: overallLoop 0-4 finished cleanly on a 5.0, overallLoop 7 (8 plays)
+    /// wedged the motor until reboot (2026-12-16).
+    public static let customBuzzMaxPlays = 5
 
     /// Body revision of the notification haptic (cmd 0x13).
     static let customBuzzRevision: UInt8 = 0x01
     /// loopControl u16 LE = 0: no per-effect looping.
     static let noLoopControl: [UInt8] = [0x00, 0x00]
-    /// overallLoop = 0: play once. The cap that keeps a custom row from wedging the motor.
+    /// overallLoop = 0: play once; the base that plays - 1 is added to.
     public static let noRepeatsOverallLoop: UInt8 = 0
 }
 
 extension AlarmHapticPattern {
-    /// A custom row as an alarm pattern: no repeats, no crescendo.
-    public static func custom(steps: [HapticStep]) -> AlarmHapticPattern {
+    /// Repeats for a looping custom alarm: the proven daily-alarm setting (7 with the fixed 30 s duration),
+    /// which buzzes about 30 s and stops by itself; a double-tap stops it early.
+    public static let alarmLoopRepeats: UInt8 = AlarmPayload.alarmMaxRepeats
+
+    /// A custom row as an alarm pattern: no crescendo; plays once, or loops the proven 30 s when `loops`.
+    public static func custom(steps: [HapticStep], loops: Bool = false) -> AlarmHapticPattern {
         AlarmHapticPattern(name: "custom \(HapticStepEncoder.describe(steps))",
-                           effects: HapticStepEncoder.bytes(for: steps), repeats: 0)
+                           effects: HapticStepEncoder.bytes(for: steps), repeats: loops ? alarmLoopRepeats : 0)
     }
 }
