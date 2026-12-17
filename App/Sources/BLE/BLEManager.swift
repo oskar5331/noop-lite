@@ -1119,6 +1119,15 @@ public final class BLEManager: NSObject, ObservableObject {
     private var streamDiagSince = Date()
     /// The start commands went out on THIS link (the post-bond branch re-enters on every ack).
     private var liveMotionArmedThisLink = false
+    /// START_RAW_DATA(81) went out on this link. On fw 50.43.2.0 it also makes the strap bank raw R20
+    /// optical + R21 IMU records into history (seen in Oskar's log), so it is only a fallback now.
+    private var liveMotionRawStarted = false
+    /// Learned this launch: TOGGLE_IMU_MODE alone did not start the stream, so go straight to 81 + 106.
+    private var liveMotionNeedsRawStart = false
+    private var liveMotionStartedAt: Date?
+    private var liveMotionLastImuAt: Date?
+    private var liveMotionStartStep = 0
+    static let liveMotionFallbackSeconds: TimeInterval = 5
     private var liveMotionStoppedAt = Date.distantPast
     /// Rate limit for the motion fail-safe stop (a producer left running without our intent).
     private var unexpectedImuStopAt = Date.distantPast
@@ -3205,24 +3214,57 @@ public final class BLEManager: NSObject, ObservableObject {
     }
 
     private func sendLiveMotionStart() {
-        // Hardware-verified upstream on WHOOP 5/MG: opcode 106 alone acknowledges without starting the
-        // producer; START_RAW_DATA must precede the two-byte realtime IMU selector.
+        liveMotionStartedAt = Date()
+        liveMotionStartStep &+= 1
+        if liveMotionNeedsRawStart {
+            sendLiveMotionRawStart(reason: "106 alone did not start it earlier this launch")
+            return
+        }
+        // Try TOGGLE_IMU_MODE alone first: START_RAW_DATA also banks raw records into history. Upstream
+        // found 106 alone acked without starting the producer on its firmware, so fall back to 81 + 106
+        // if no realtime IMU frame arrives within `liveMotionFallbackSeconds`.
+        send(.toggleIMUMode, payload: [0x01, 0x01], writeType: .withResponse)
+        log("Live motion: IMU stream requested (106 [1,1] only; 81 fallback in \(Int(BLEManager.liveMotionFallbackSeconds)) s if nothing arrives)")
+        let step = liveMotionStartStep
+        DispatchQueue.main.asyncAfter(deadline: .now() + BLEManager.liveMotionFallbackSeconds) { [weak self] in
+            guard let self, self.liveMotionWanted, self.liveMotionArmedThisLink,
+                  self.liveMotionStartStep == step, !self.liveMotionRawStarted else { return }
+            if BLEManager.liveMotionStarted(startedAt: self.liveMotionStartedAt, lastImuAt: self.liveMotionLastImuAt) {
+                self.log("Live motion: stream running on 106 alone (no START_RAW_DATA, no raw history records)")
+            } else {
+                self.liveMotionNeedsRawStart = true
+                self.sendLiveMotionRawStart(reason: "no IMU frame within \(Int(BLEManager.liveMotionFallbackSeconds)) s of 106 alone")
+            }
+        }
+    }
+
+    /// The proven upstream start: START_RAW_DATA must precede the two-byte realtime IMU selector.
+    private func sendLiveMotionRawStart(reason: String) {
+        liveMotionRawStarted = true
         send(.startRawData, payload: [0x01], writeType: .withResponse)
         send(.toggleIMUMode, payload: [0x01, 0x01], writeType: .withResponse)
-        log("Live motion: raw IMU stream requested (81 + 106 [1,1])")
+        log("Live motion: raw IMU stream requested (81 + 106 [1,1]) — \(reason)")
+    }
+
+    /// Did a realtime IMU frame arrive since the start request? Pure, unit-tested.
+    nonisolated static func liveMotionStarted(startedAt: Date?, lastImuAt: Date?) -> Bool {
+        guard let s = startedAt, let l = lastImuAt else { return false }
+        return l >= s
     }
 
     /// The app left the foreground (or motion was switched off): stop the producer.
     public func stopLiveMotion() {
         let wasArmed = liveMotionArmedThisLink
+        let rawStarted = liveMotionRawStarted
         liveMotionWanted = false
         liveMotionArmedThisLink = false
+        liveMotionRawStarted = false
         liveMotionStoppedAt = Date()
         state.clearMotion()
         guard wasArmed, state.connected, didBond else { return }
-        send(.stopRawData, payload: [0x01], writeType: .withResponse)
+        if rawStarted { send(.stopRawData, payload: [0x01], writeType: .withResponse) }
         send(.toggleIMUMode, payload: [0x01, 0x00], writeType: .withResponse)
-        log("Live motion: raw IMU stream stopped (82 + 106 [1,0])")
+        log("Live motion: IMU stream stopped (\(rawStarted ? "82 + " : "")106 [1,0])")
     }
 
     /// A live (non-offload) 5/MG frame: feed realtime IMU buffers to the Live screen while motion is
@@ -3232,6 +3274,7 @@ public final class BLEManager: NSObject, ObservableObject {
         guard selectedModel.deviceFamily == .whoop5, frame.count > 8,
               frame[8] == 43 || frame[8] == 51 else { return }
         if liveMotionWanted {
+            liveMotionLastImuAt = now
             if let imu = Whoop5RawImu.decode(frame) {
                 streamDiag.noteImuDecoded()
                 state.noteMotion(imu, now: now)
@@ -4730,6 +4773,7 @@ extension BLEManager: @preconcurrency CBCentralManagerDelegate {
         didBond = false
         clientHelloWriteAt = nil   // #1635: no hello survives the link that carried it
         whoop5RealtimeArmed = false
+        liveMotionRawStarted = false      // the strap drops raw collection with the link
         liveMotionArmedThisLink = false   // intent (`liveMotionWanted`) survives; re-armed after the next bond
         if let report = broadcastHrGateReport {
             // A write interrupted mid-verification: keep the intent so the next bond writes it again.
