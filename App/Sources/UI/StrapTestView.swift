@@ -53,6 +53,7 @@ struct StrapTestView: View {
             .disabled(!ready)
 
             AlarmSlotTestSection().disabled(!ready)
+            EffectExplorerSection().disabled(!ready)
 
             Section {
                 Button("Reboot strap", role: .destructive) { confirmReboot = true }
