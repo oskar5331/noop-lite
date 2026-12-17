@@ -102,6 +102,9 @@ final class GlanceLogicTests: XCTestCase {
         XCTAssertEqual(AlarmText.countdown(from: now, to: now.addingTimeInterval(45 * 60 - 10)), "in 45 min")
         XCTAssertEqual(AlarmText.countdown(from: now, to: now.addingTimeInterval(3 * 3600)), "in 3 h")
         XCTAssertEqual(AlarmText.countdown(from: now, to: now.addingTimeInterval(5)), "in 1 min")
+        XCTAssertEqual(AlarmText.countdown(from: now, to: now.addingTimeInterval(23 * 3600 + 59 * 60)), "in 23 h 59 min")
+        XCTAssertEqual(AlarmText.countdown(from: now, to: now.addingTimeInterval(24 * 3600)), "in 1 d")
+        XCTAssertEqual(AlarmText.countdown(from: now, to: now.addingTimeInterval(3 * 86_400 + 4 * 3600 + 20 * 60)), "in 3 d 4 h")
         XCTAssertEqual(AlarmText.clock(6 * 60 + 45), "06:45")
         XCTAssertEqual(AlarmDays.displayOrder.map(AlarmDays.letter).joined(), "MTWTFSS")
     }
