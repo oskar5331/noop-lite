@@ -21,8 +21,11 @@ struct WorkoutSetupView: View {
                 marksSection
             }
             .groupedList()
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("New workout")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(theme.bg, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     IconButton(systemImage: "xmark", label: "Close", tint: theme.ink) { dismiss() }

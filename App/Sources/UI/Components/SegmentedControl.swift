@@ -32,6 +32,8 @@ struct SegmentedControl<Value: Hashable>: View {
             Text(title)
                 .textStyle(selected ? ThemeType.callout.semibold : ThemeType.callout.medium)
                 .foregroundStyle(selected ? theme.ink : theme.inkMuted)
+                .lineLimit(1)
+                .minimumScaleFactor(ComponentMetrics.valueMinScale)
                 .frame(maxWidth: .infinity, minHeight: ComponentMetrics.segmentHeight)
                 .background(selected ? theme.controlOn : Color.clear,
                             in: RoundedRectangle(cornerRadius: ThemeRadius.sm, style: .continuous))

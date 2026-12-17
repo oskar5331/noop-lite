@@ -25,7 +25,8 @@ struct HoldToConfirmButton: View {
             .foregroundStyle(theme.danger)
             .frame(maxWidth: .infinity)
         }
-        .frame(maxWidth: .infinity, minHeight: ComponentMetrics.buttonHeight)
+        .frame(maxWidth: .infinity)
+        .frame(height: ComponentMetrics.buttonHeight)   // the fill's Rectangle would otherwise grow without bound
         .background(theme.surface)
         .clipShape(shape)
         .overlay(shape.strokeBorder(theme.danger, lineWidth: ComponentMetrics.hairline))

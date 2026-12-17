@@ -1,4 +1,5 @@
 import XCTest
+import WhoopProtocol
 import WhoopStore
 @testable import NoopLite
 
@@ -104,6 +105,56 @@ final class WorkoutRecorderTests: XCTestCase {
         await rig.recorder.mark(source: .button, strapTs: nil, now: t0.addingTimeInterval(80))
         rig.recorder.tick(now: t0.addingTimeInterval(141), bpm: nil)
         XCTAssertEqual(rig.calls.buzzes.count, 2)
+    }
+
+    func testRestCountdownBuzzesEachCueOnceAndLogsIt() async throws {
+        let rig = try await makeRig()
+        await rig.recorder.start(setup: setup(rest: 30), activity: nil, now: t0)
+        await rig.recorder.mark(source: .button, strapTs: nil, now: t0)
+        for second in 0...31 { rig.recorder.tick(now: t0.addingTimeInterval(Double(second)), bpm: nil) }
+        XCTAssertEqual(rig.calls.buzzes, [1, 1, 1, 1, 3])
+        let cueLogs = rig.calls.logs.filter { $0.hasPrefix("Workout: rest cue") }
+        XCTAssertEqual(cueLogs, ["Workout: rest cue 10 s, buzz x1", "Workout: rest cue 5 s, buzz x1",
+                                 "Workout: rest cue 3 s, buzz x1", "Workout: rest cue 2 s, buzz x1",
+                                 "Workout: rest cue 1 s, buzz x3"])
+    }
+
+    func testIdleTicksDoNotRepublishTheRestRemaining() async throws {
+        let rig = try await makeRig()
+        await rig.recorder.start(setup: setup(), activity: nil, now: t0)
+        var changes = 0
+        let sub = rig.recorder.$restRemaining.dropFirst().sink { _ in changes += 1 }
+        for second in 0..<20 { rig.recorder.tick(now: t0.addingTimeInterval(Double(second)), bpm: nil) }
+        sub.cancel()
+        XCTAssertEqual(changes, 0)
+    }
+
+    func testHRFactsAreRecountedOnceAfterTheEndSync() async throws {
+        let rig = try await makeRig()
+        await rig.recorder.start(setup: setup(), activity: nil, now: t0)
+        let start = Int(t0.timeIntervalSince1970)
+        let id = try XCTUnwrap(rig.recorder.active?.workoutId)
+        await rig.recorder.end(now: t0.addingTimeInterval(60))
+        XCTAssertTrue(rig.calls.logs.contains("Workout: 0 HR samples, max gap 0 s, gaps over 5 s: 0"))
+        // The sync delivers the strap's stored HR for the workout.
+        try await rig.store.insert(Streams(hr: (start..<(start + 30)).map { HRSample(ts: $0, bpm: 90) }),
+                                   deviceId: "test-whoop")
+        await rig.recorder.historySyncCompleted(now: t0.addingTimeInterval(90))
+        XCTAssertTrue(rig.calls.logs.contains("Workout: #\(id) after sync: 30 HR samples, max gap 1 s, gaps over 5 s: 0"))
+        await rig.recorder.historySyncCompleted(now: t0.addingTimeInterval(120))
+        XCTAssertEqual(rig.calls.logs.filter { $0.contains("after sync") }.count, 1, "only the first sync re-counts")
+    }
+
+    func testTheRecountTimesOutWhenNoSyncCompletes() async throws {
+        let rig = try await makeRig()
+        await rig.recorder.start(setup: setup(), activity: nil, now: t0)
+        await rig.recorder.end(now: t0.addingTimeInterval(60))
+        rig.recorder.tick(now: t0.addingTimeInterval(60 + PostSyncRecount.timeoutSeconds - 1), bpm: nil)
+        XCTAssertFalse(rig.calls.logs.contains { $0.contains("timed out") })
+        rig.recorder.tick(now: t0.addingTimeInterval(60 + PostSyncRecount.timeoutSeconds), bpm: nil)
+        XCTAssertEqual(rig.calls.logs.filter { $0.contains("re-count timed out") }.count, 1)
+        await rig.recorder.historySyncCompleted(now: t0.addingTimeInterval(9_999))
+        XCTAssertFalse(rig.calls.logs.contains { $0.contains("after sync") })
     }
 
     func testTickTracksCurrentAndMaxBpm() async throws {
