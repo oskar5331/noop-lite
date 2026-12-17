@@ -1,0 +1,212 @@
+import Foundation
+import WhoopProtocol
+
+/// The alarm list: it lives on the phone and `refreshAlarms` keeps it loaded into the strap's six one-shot
+/// slots (see `AlarmPlanner`). Decision logic is in `AlarmRefreshDecision`; this file only wires it to BLE,
+/// reminders and the phone backup.
+@MainActor
+extension AppModel {
+    // MARK: - Triggers
+
+    /// Everything that makes the strap's slots worth a second look. Called once from `init`.
+    func installAlarmTriggers() {
+        // #34 / #730: apply once a connect has SETTLED (cmd-notify confirmed), never mid-handshake.
+        live.$connectSettled.dropFirst().sink { [weak self] _ in
+            guard let self else { return }
+            // A disarm dropped while offline leaves the strap in an unknown state: rewrite everything.
+            if self.ble.disarmPending { self.loadedAlarms = nil }
+            self.refreshAlarms(reason: "connected")
+        }.store(in: &cancellables)
+        live.$lastSyncedAt.dropFirst().removeDuplicates().sink { [weak self] _ in
+            self?.refreshAlarms(reason: "sync finished")
+        }.store(in: &cancellables)
+        live.onSmartAlarmFired = { [weak self] in self?.strapAlarmFired() }
+        live.onStrapAlarmTriggered = { [weak self] slot in
+            guard let self else { return }
+            self.live.append(log: Self.stamped("Alarm: slot \(slot) fired (strap console)"))
+            self.refreshAlarms(reason: "strap console")
+        }
+        for name in Self.clockChangeNames {
+            let token = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.refreshAlarms(reason: "clock or time zone changed") }
+            }
+            alarmObservers.append(token)
+        }
+    }
+
+    /// The phone's clock or time zone moved, so wall-clock alarms land on different instants.
+    /// Foundation on Linux (the type-check container) has no such names.
+    private static var clockChangeNames: [Notification.Name] {
+        #if canImport(Darwin)
+        [.NSSystemClockDidChange, .NSSystemTimeZoneDidChange]
+        #else
+        []
+        #endif
+    }
+
+    /// Event 57: the strap's alarm is buzzing now. Marks the loaded occurrence as ringing, then refills.
+    private func strapAlarmFired(now: Date = Date()) {
+        if let occurrence = AlarmFiredMatch.occurrence(in: loadedAlarms, now: now) { ringing = occurrence }
+        refreshAlarms(reason: "strap alarm fired")
+    }
+
+    // MARK: - Refresh
+
+    /// Brings the strap in line with the list. Safe to call often: it writes only when the plan changed.
+    func refreshAlarms(reason: String, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) {
+        let testActive = AlarmSlotTestPlan.isActive(until: slotTestActiveUntil, now: now)
+        // Before planning: a rewrite drops the past slots, and then their one-offs could no longer be matched.
+        if !testActive { retireFinishedAlarms(now: now) }
+        let plan = AlarmPlanner.plan(alarms: alarms, now: now, calendar: calendar)
+        let decision = AlarmRefreshDecision.decide(slotTestActive: testActive, plan: plan, loaded: loadedAlarms,
+                                                   channelReady: ble.commandChannelReady, now: now)
+        switch decision {
+        case .slotTestActive:
+            live.append(log: Self.stamped("Alarm: list not applied, an alarm slot test is running"))
+            return
+        case .upToDate:
+            break
+        case .blocked(let retryAt):
+            live.append(log: Self.stamped("Alarm: list change held back, an alarm is ringing or about to; "
+                + "retry at \(Self.logTimeFormatter.string(from: retryAt))"))
+        case .notConnected:
+            live.append(log: Self.stamped("Alarm: list changed, strap not connected"))
+        case .write(let planned):
+            writeAlarmSlots(planned, reason: reason, now: now)
+        }
+        updateAlarmCompanions(now: now, calendar: calendar)
+        scheduleAlarmWake(for: AlarmRefreshDecision.nextWake(decision: decision, loaded: loadedAlarms, now: now), now: now)
+    }
+
+    /// Switches off one-offs that fired and drops skips that are over.
+    private func retireFinishedAlarms(now: Date) {
+        let expired = Set(AlarmPlanner.expiredOneOffs(alarms: alarms, now: now, loaded: loadedAlarms))
+        let skipsOver = Set(AlarmPlanner.clearedSkips(alarms: alarms, now: now))
+        guard !expired.isEmpty || !skipsOver.isEmpty else { return }
+        var updated = alarms
+        for index in updated.indices {
+            if expired.contains(updated[index].id) { updated[index].enabled = false }
+            if skipsOver.contains(updated[index].id) { updated[index].skippedOccurrence = nil }
+        }
+        alarms = updated
+        if !expired.isEmpty { live.append(log: Self.stamped("Alarm: \(expired.count) one-off alarm(s) switched off after firing")) }
+    }
+
+    private func writeAlarmSlots(_ plan: AlarmSlotPlan, reason: String, now: Date) {
+        ble.loadAlarmSlots(plan)
+        loadedAlarms = LoadedAlarms(slots: plan.slots, writtenAt: now)
+        live.append(log: Self.stamped("Alarm: wrote \(plan.slots.count) slots (\(reason))"))
+    }
+
+    /// The "open the app" reminder and the phone backup follow what the strap holds.
+    private func updateAlarmCompanions(now: Date, calendar: Calendar) {
+        var labels: [UUID: String] = [:]
+        for alarm in alarms { labels[alarm.id] = alarm.label }
+        alarmMirror.sync(loaded: loadedAlarms, labels: labels, now: now)
+        if let date = AlarmPlanner.reminderDate(alarms: alarms, loaded: loadedAlarms, now: now, calendar: calendar),
+           let last = loadedAlarms?.lastFireAt {
+            reminders.schedule(kind: .alarmsCoverage, at: date,
+                               detail: AlarmReminderText.detail(lastFireAt: last, calendar: calendar, locale: .current),
+                               now: now)
+        } else {
+            reminders.cancel(kind: .alarmsCoverage)
+        }
+    }
+
+    private func scheduleAlarmWake(for date: Date?, now: Date) {
+        alarmWakeTimer?.invalidate()
+        alarmWakeTimer = nil
+        guard let date else { return }
+        let timer = Timer(fire: date, interval: 0, repeats: false) { [weak self] _ in
+            Task { @MainActor in self?.refreshAlarms(reason: "alarm time passed") }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        alarmWakeTimer = timer
+    }
+
+    // MARK: - Hero
+
+    /// The next alarm that will ring, for the hero.
+    var nextOccurrence: AlarmOccurrence? {
+        AlarmPlanner.occurrences(of: alarms, after: Date(), limit: 1, calendar: .autoupdatingCurrent).first
+    }
+
+    /// True when the next alarm is not on the strap (not connected yet, or the list changed offline).
+    var alarmsNotSet: Bool {
+        AlarmPlanner.alarmsNotSet(alarms: alarms, loaded: loadedAlarms, now: Date(), calendar: .autoupdatingCurrent)
+    }
+
+    // MARK: - Editing
+
+    func addAlarm(_ alarm: StrapAlarm) {
+        alarms.append(alarm)
+        alarmsEdited()
+    }
+
+    func updateAlarm(_ alarm: StrapAlarm) {
+        guard let index = alarms.firstIndex(where: { $0.id == alarm.id }) else { return }
+        var edited = alarm
+        // A skip names one instant; once the time or days change it no longer means anything.
+        if alarms[index].minutes != alarm.minutes || alarms[index].weekdays != alarm.weekdays {
+            edited.skippedOccurrence = nil
+        }
+        alarms[index] = edited
+        alarmsEdited()
+    }
+
+    func deleteAlarm(id: UUID) {
+        alarms.removeAll { $0.id == id }
+        alarmsEdited()
+    }
+
+    func setEnabled(id: UUID, _ enabled: Bool) {
+        guard let index = alarms.firstIndex(where: { $0.id == id }) else { return }
+        alarms[index].enabled = enabled
+        alarmsEdited()
+    }
+
+    /// Skips the next ring of a repeating alarm; one skip at a time.
+    func skipNext(id: UUID, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) {
+        guard let index = alarms.firstIndex(where: { $0.id == id }), !alarms[index].isOneOff,
+              alarms[index].skippedOccurrence == nil,
+              let next = AlarmPlanner.nextOccurrence(of: alarms[index], after: now, calendar: calendar) else { return }
+        alarms[index].skippedOccurrence = next
+        alarmsEdited()
+    }
+
+    func undoSkip(id: UUID) {
+        guard let index = alarms.firstIndex(where: { $0.id == id }) else { return }
+        alarms[index].skippedOccurrence = nil
+        alarmsEdited()
+    }
+
+    /// The undo toast: put the list back as it was.
+    func restore(_ previous: [StrapAlarm]) {
+        alarms = previous
+        alarmsEdited()
+    }
+
+    private func alarmsEdited() {
+        requestAlarmPermissionsOnce()
+        refreshAlarms(reason: "list edited")
+    }
+
+    /// The first saved alarm is the moment the user can tell why we ask.
+    private func requestAlarmPermissionsOnce() {
+        guard !alarmBook.permissionsAsked else { return }
+        alarmBook.permissionsAsked = true
+        reminders.requestAuthorization()
+        alarmMirror.requestAuthorization()
+    }
+
+    // MARK: - Ringing
+
+    /// The user dismissed the ring screen. The strap's buzz is stopped by a double-tap on the strap (no stop
+    /// command is allowed); this only silences the phone side.
+    func stopRinging() {
+        guard let occurrence = ringing else { return }
+        ringing = nil
+        alarmMirror.cancel(for: occurrence)
+        live.append(log: Self.stamped("Alarm: ringing stopped on the phone"))
+    }
+}

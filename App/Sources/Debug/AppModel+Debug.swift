@@ -53,7 +53,7 @@ extension AppModel {
             "state: connected=\(live.connected) bonded=\(live.bonded) encrypted=\(live.encryptedBond) "
                 + "worn=\(live.worn) battery=\(live.batteryPct.map { String(Int($0)) + "%" } ?? "?")",
             "sync: last=\(synced) error=\(live.lastSyncError ?? "none")",
-            "settings: alarm=\(alarmEnabled ? "on \(alarmMinutes / 60):\(String(format: "%02d", alarmMinutes % 60))" : "off") "
+            "settings: alarms=\(alarms.filter(\.enabled).count)/\(alarms.count) on, strap holds \(loadedAlarms?.slots.count ?? 0) "
                 + "experiments=\(experimentsEnabled) verbose=\(debugLogger?.verbose ?? false) confirmBuzz=\(confirmBuzz)",
         ]
     }

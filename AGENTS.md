@@ -14,7 +14,8 @@ Out of scope, even if upstream has it: any server, account, telemetry, crash rep
 call; recovery/strain scoring models, AI coach, journals, imports, HealthKit, widgets, watch app,
 Live Activities, i18n, design systems, parity harnesses. When in doubt, leave it out.
 Scoped exception: a Live Activity is allowed only while a workout records (WidgetKit extension
-`NoopLiteWidgets`, `App/Widgets`), showing activity, bpm and elapsed time; no other widgets.
+`NoopLiteWidgets`, `App/Widgets`), showing activity, bpm and elapsed time, and AlarmKit alarms are allowed
+only as the phone backup for strap alarms (`AlarmMirror`, `AlarmKitScheduler`); no other widgets or uses.
 
 One exception for experiments: the **Strap test** screen (Settings → Experiments, off by default;
 `App/Sources/App/StrapProbe.swift`, `UI/StrapTestView.swift`). It exists to confirm on a real strap
@@ -70,7 +71,7 @@ and the more it must be covered by a `swift test` that needs no app, strap or Co
     state machine: persist decoded rows, then set the `strap_trim` cursor, then ack).
   - `Data/` — `Repository` (per-night reads + CSV/JSON export), `NightMetrics` (pure sleep / resting
     HR / RMSSD math), `DeviceRegistry`.
-  - `App/` — `AppModel` (owns LiveState, BLEManager, Repository; strap model and alarm settings) and
+  - `App/` — `AppModel` (owns LiveState, BLEManager, Repository; strap model and the alarm list) and
     the `@main` app. `UI/` — the "Glance" design: three horizontally paged screens (Now, Night,
     Alarm) with page dots in `RootView`; Settings is a sheet behind the gear, Live (HR graph, HRV,
     motion) a sheet behind the pulse button on Now. Look and feel come from the "noop-lite CVI" design

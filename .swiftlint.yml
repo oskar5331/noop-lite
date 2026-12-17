@@ -35,6 +35,17 @@ included:
   - App/Widgets
   - App/Shared
   - App/Sources/App/DoubleTapNotifier.swift
+  - App/Sources/App/AlarmBook.swift
+  - App/Sources/App/AlarmRefresh.swift
+  - App/Sources/App/AlarmMirror.swift
+  - App/Sources/App/AlarmKitScheduler.swift
+  - App/Sources/App/AppModel+Alarms.swift
+  - App/Sources/App/Reminders.swift
+  - AppTests/AlarmBookTests.swift
+  - AppTests/AlarmRefreshTests.swift
+  - AppTests/AlarmListWriteTests.swift
+  - AppTests/RemindersTests.swift
+  - AppTests/AlarmMirrorTests.swift
   - AppTests/Support
   - AppTests/FakeStrapTests.swift
   - AppTests/AlarmSlotTestTests.swift

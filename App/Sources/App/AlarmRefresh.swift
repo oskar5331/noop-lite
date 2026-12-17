@@ -1,0 +1,89 @@
+import Foundation
+import WhoopProtocol
+
+/// What `AppModel.refreshAlarms` should do after planning; pure so it tests without BLE.
+enum AlarmRefreshDecision: Equatable {
+    /// A Strap-test slot test owns the strap's slots.
+    case slotTestActive
+    /// The strap already holds exactly the plan.
+    case upToDate
+    /// A held alarm is about to ring or just rang; try again at `retryAt`.
+    case blocked(retryAt: Date)
+    /// The plan differs but the command channel is down; the next connect retries.
+    case notConnected
+    case write(AlarmSlotPlan)
+
+    /// Margin past the guard window so the retry lands outside it, not on its edge.
+    static let retryMarginSeconds: TimeInterval = 1
+    /// Past the 60 s post-fire guard, so the refresh after an alarm fired is not blocked.
+    static let afterFireRefreshSeconds: TimeInterval = 90
+
+    static func decide(slotTestActive: Bool, plan: AlarmSlotPlan, loaded: LoadedAlarms?,
+                       channelReady: Bool, now: Date) -> AlarmRefreshDecision {
+        if slotTestActive { return .slotTestActive }
+        guard AlarmPlanner.needsRewrite(plan: plan, loaded: loaded) else { return .upToDate }
+        if AlarmPlanner.isRewriteBlocked(loaded: loaded, now: now) {
+            return .blocked(retryAt: blockedUntil(loaded: loaded, now: now))
+        }
+        return channelReady ? .write(plan) : .notConnected
+    }
+
+    /// End of the guard window of the latest held slot that blocks a rewrite now.
+    static func blockedUntil(loaded: LoadedAlarms?, now: Date) -> Date {
+        let ends = (loaded?.slots ?? []).compactMap { slot -> Date? in
+            let delta = slot.occurrence.fireAt.timeIntervalSince(now)
+            guard delta >= -AlarmPlanner.rewriteGuardAfterSeconds,
+                  delta <= AlarmPlanner.rewriteGuardBeforeSeconds else { return nil }
+            return slot.occurrence.fireAt.addingTimeInterval(AlarmPlanner.rewriteGuardAfterSeconds + retryMarginSeconds)
+        }
+        return ends.max() ?? now.addingTimeInterval(retryMarginSeconds)
+    }
+
+    /// When the app should look at the alarms again while it runs: the guard end if blocked, else just after the
+    /// next held alarm fires (when its slot has gone and the list needs refilling).
+    static func nextWake(decision: AlarmRefreshDecision, loaded: LoadedAlarms?, now: Date) -> Date? {
+        if case .blocked(let retryAt) = decision { return retryAt }
+        return (loaded?.slots ?? [])
+            .map { $0.occurrence.fireAt.addingTimeInterval(afterFireRefreshSeconds) }
+            .filter { $0 > now }
+            .min()
+    }
+}
+
+/// Pure helpers for the occurrence the strap just fired.
+enum AlarmFiredMatch {
+    /// Event 57 carries no slot id, so the loaded occurrence closest to now within this window is the one.
+    static let windowSeconds: TimeInterval = 300
+
+    static func occurrence(in loaded: LoadedAlarms?, now: Date) -> AlarmOccurrence? {
+        (loaded?.slots ?? [])
+            .map(\.occurrence)
+            .filter { abs($0.fireAt.timeIntervalSince(now)) <= windowSeconds }
+            .min { abs($0.fireAt.timeIntervalSince(now)) < abs($1.fireAt.timeIntervalSince(now)) }
+    }
+}
+
+/// Wording of the "open the app" reminder, kept apart so it tests without notifications.
+enum AlarmReminderText {
+    /// "Alarms after 07:00 Mon aren't on the strap"; the last held alarm is the end of coverage.
+    static func detail(lastFireAt: Date, calendar: Calendar, locale: Locale) -> String {
+        let f = DateFormatter()
+        f.calendar = calendar
+        f.timeZone = calendar.timeZone
+        f.locale = locale
+        f.dateFormat = "HH:mm EEE"
+        return "Alarms after \(f.string(from: lastFireAt)) aren't on the strap"
+    }
+}
+
+extension BLEManager {
+    /// Writes the plan to the strap: clear every slot, then arm each planned one. The strap has no per-slot
+    /// clear that is known to work, so a rewrite always starts from DISABLE.
+    func loadAlarmSlots(_ plan: AlarmSlotPlan) {
+        disableStrapAlarm()
+        for slot in plan.slots {
+            armStrapAlarmSlot(slot.slotId, at: slot.occurrence.fireAt,
+                              pattern: AlarmPlanner.slotPattern(slot.occurrence), label: "list")
+        }
+    }
+}
