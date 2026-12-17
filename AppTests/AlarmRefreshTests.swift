@@ -59,6 +59,12 @@ final class AlarmRefreshTests: XCTestCase {
         XCTAssertNil(AlarmFiredMatch.occurrence(in: LoadedAlarms(slots: [slot(1, in: 3600)], writtenAt: now), now: now))
     }
 
+    /// A double-tap minutes before an alarm (a workout marker) must not cancel that alarm's phone backup.
+    func testFiredMatchIgnoresAlarmsStillAhead() {
+        XCTAssertNil(AlarmFiredMatch.occurrence(in: LoadedAlarms(slots: [slot(1, in: 120)], writtenAt: now), now: now))
+        XCTAssertNotNil(AlarmFiredMatch.occurrence(in: LoadedAlarms(slots: [slot(1, in: 3)], writtenAt: now), now: now))
+    }
+
     func testReminderDetailNamesTheEndOfCoverage() {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "UTC") ?? .current

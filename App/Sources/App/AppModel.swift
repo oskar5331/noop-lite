@@ -57,8 +57,12 @@ final class AppModel: ObservableObject {
     @Published var loadedAlarms: LoadedAlarms? {
         didSet { alarmBook.saveLoaded(loadedAlarms) }
     }
-    /// The strap alarm that is ringing now (event 57 arrived live); cleared by `stopRinging()`.
+    /// The strap alarm that is ringing now (event 57 arrived live); cleared by `stopRinging()`, or by
+    /// `AlarmAftermath.ringing` once the ring and its guard are over.
     @Published var ringing: AlarmOccurrence?
+    /// A connect asked for a full rewrite that the ring guard or a dropped link held back; kept until a write
+    /// goes out, so the re-apply isn't lost when the retry finds the plan unchanged.
+    var alarmRewritePending = false
     /// What the ring around the heart rate on Now shows.
     @Published var ringTracker: RingTracker {
         didSet { UserDefaults.standard.set(ringTracker.rawValue, forKey: Self.ringTrackerKey) }

@@ -54,11 +54,17 @@ enum AlarmRefreshDecision: Equatable {
 enum AlarmFiredMatch {
     /// Event 57 carries no slot id, so the loaded occurrence closest to now within this window is the one.
     static let windowSeconds: TimeInterval = 300
+    /// A buzz never starts before its slot; this small slack only absorbs phone/strap clock skew, so a
+    /// double-tap minutes BEFORE an alarm (e.g. a workout marker) never cancels that alarm's phone backup.
+    static let earlySlackSeconds: TimeInterval = 5
 
     static func occurrence(in loaded: LoadedAlarms?, now: Date) -> AlarmOccurrence? {
         (loaded?.slots ?? [])
             .map(\.occurrence)
-            .filter { abs($0.fireAt.timeIntervalSince(now)) <= windowSeconds }
+            .filter {
+                let sinceFire = now.timeIntervalSince($0.fireAt)
+                return sinceFire >= -earlySlackSeconds && sinceFire <= windowSeconds
+            }
             .min { abs($0.fireAt.timeIntervalSince(now)) < abs($1.fireAt.timeIntervalSince(now)) }
     }
 }

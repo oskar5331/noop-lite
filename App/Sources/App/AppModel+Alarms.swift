@@ -59,12 +59,15 @@ extension AppModel {
         // Before planning: a rewrite drops the past slots, and then their one-offs could no longer be matched.
         if !testActive {
             retireFinishedAlarms(now: now)
-            loadedAlarms = AlarmAftermath.droppingSpent(loadedAlarms, now: now)
-            ringing = AlarmAftermath.ringing(ringing, now: now)
+            let kept = AlarmAftermath.droppingSpent(loadedAlarms, now: now)
+            if kept != loadedAlarms { loadedAlarms = kept }
+            let stillRinging = AlarmAftermath.ringing(ringing, now: now)
+            if stillRinging != ringing { ringing = stillRinging }
         }
+        if forceRewrite { alarmRewritePending = true }
         let plan = AlarmPlanner.plan(alarms: alarms, now: now, calendar: calendar)
         let decision = AlarmRefreshDecision.decide(slotTestActive: testActive, plan: plan, loaded: loadedAlarms,
-                                                   channelReady: ble.commandChannelReady, forceRewrite: forceRewrite,
+                                                   channelReady: ble.commandChannelReady, forceRewrite: alarmRewritePending,
                                                    now: now)
         switch decision {
         case .slotTestActive:
@@ -79,6 +82,7 @@ extension AppModel {
             live.append(log: Self.stamped("Alarm: list changed, strap not connected"))
         case .write(let planned):
             writeAlarmSlots(planned, reason: reason, now: now)
+            alarmRewritePending = false
         }
         updateAlarmCompanions(now: now, calendar: calendar)
         scheduleAlarmWake(for: AlarmRefreshDecision.nextWake(decision: decision, loaded: loadedAlarms, now: now), now: now)
