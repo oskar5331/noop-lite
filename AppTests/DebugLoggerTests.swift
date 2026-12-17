@@ -71,6 +71,18 @@ final class DebugLoggerTests: XCTestCase {
         XCTAssertTrue(all.contains("TEST-END Alarm wake result=ok"))
     }
 
+    func testClipboardReachesBackIntoTheSessionBeforeARelaunch() {
+        let first = DebugLogger(directory: dir, defaults: defaults)
+        first.note("before the relaunch")
+        first.flush()
+        let second = DebugLogger(directory: dir, defaults: defaults)
+        second.mark()
+        let clip = second.clipboardText()
+        XCTAssertTrue(clip.contains("USER NOTE before the relaunch"), clip)
+        XCTAssertTrue(clip.contains("--- session \(first.sessionId) ---"))
+        XCTAssertLessThan(clip.range(of: "NOTE before")!.lowerBound, clip.range(of: "MARK #1")!.lowerBound)
+    }
+
     func testClearDeletesOnlyLogFilesAndRestartsTheSession() throws {
         let other = dir.appendingPathComponent("keep.sqlite")
         let first = DebugLogger(directory: dir, defaults: defaults)

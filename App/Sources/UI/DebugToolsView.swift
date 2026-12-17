@@ -29,13 +29,30 @@ struct DebugToolsSections: View {
                     Label("Mark", systemImage: "flag.fill").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                // Presentations hang off concrete rows, not the Group: on a Group inside a Form they are
+                // copied onto every section (Oskar's 2026-12-17 log had no NOTE lines after using notes).
+                .onAppear {
+                    verbose = model.debugLogger?.verbose ?? false
+                    openTest = model.debugLogger?.openTestName
+                    stats = model.debugLogger?.stats()
+                }
                 Button("Add note…") { noteText = ""; showNote = true }
+                    .alert("Add note", isPresented: $showNote) {
+                        TextField("What happened?", text: $noteText)
+                        Button("Save") { model.debugNote(noteText) }
+                        Button("Cancel", role: .cancel) {}
+                    }
                 Button {
                     bugText = ""; showBug = true
                 } label: {
                     Label("Capture bug report", systemImage: "ladybug")
                 }
                 .disabled(busy)
+                .alert("Capture bug report", isPresented: $showBug) {
+                    TextField("What happened? (optional)", text: $bugText)
+                    Button("Share") { share(bug: bugText) }
+                    Button("Cancel", role: .cancel) {}
+                }
             } header: {
                 Text("Debug")
             } footer: {
@@ -80,7 +97,16 @@ struct DebugToolsSections: View {
                     copied = true
                 }
                 Button("Share log file") { share(bug: nil) }.disabled(busy)
+                    .sheet(item: $shareFile) { f in ActivitySheet(items: [f.url]) }
                 Button("Clear debug logs", role: .destructive) { confirmClear = true }
+                    .confirmationDialog("Clear debug logs?", isPresented: $confirmClear, titleVisibility: .visible) {
+                        Button("Clear", role: .destructive) {
+                            model.debugLogger?.clearAll()
+                            stats = model.debugLogger?.stats()
+                        }
+                    } message: {
+                        Text("Deletes debug logs only. Your health data is not affected.")
+                    }
                 if let stats {
                     LabeledContent("Logs on device",
                                    value: "\(ByteCountFormatter.string(fromByteCount: Int64(stats.bytes), countStyle: .file)), \(stats.sessions) sessions")
@@ -90,30 +116,6 @@ struct DebugToolsSections: View {
                      : "Logs stay on this phone until you share them. Serials and Bluetooth addresses are masked.")
             }
         }
-        .onAppear {
-            verbose = model.debugLogger?.verbose ?? false
-            openTest = model.debugLogger?.openTestName
-            stats = model.debugLogger?.stats()
-        }
-        .alert("Add note", isPresented: $showNote) {
-            TextField("What happened?", text: $noteText)
-            Button("Save") { model.debugNote(noteText) }
-            Button("Cancel", role: .cancel) {}
-        }
-        .alert("Capture bug report", isPresented: $showBug) {
-            TextField("What happened? (optional)", text: $bugText)
-            Button("Share") { share(bug: bugText) }
-            Button("Cancel", role: .cancel) {}
-        }
-        .confirmationDialog("Clear debug logs?", isPresented: $confirmClear, titleVisibility: .visible) {
-            Button("Clear", role: .destructive) {
-                model.debugLogger?.clearAll()
-                stats = model.debugLogger?.stats()
-            }
-        } message: {
-            Text("Deletes debug logs only. Your health data is not affected.")
-        }
-        .sheet(item: $shareFile) { f in ActivitySheet(items: [f.url]) }
     }
 
     private func end(_ result: String) {
