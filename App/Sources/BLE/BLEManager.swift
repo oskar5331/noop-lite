@@ -1114,6 +1114,9 @@ public final class BLEManager: NSObject, ObservableObject {
     /// noop-lite Live mode: the app is in the foreground and wants the strap's 100 Hz motion (raw IMU)
     /// stream. Intent, so it survives a reconnect; the post-bond branch re-arms it once per link.
     private var liveMotionWanted = false
+    /// Per-window stream counts, logged as one line on each keep-alive tick (StreamDiagnostics).
+    private var streamDiag = StreamDiagnostics()
+    private var streamDiagSince = Date()
     /// The start commands went out on THIS link (the post-bond branch re-enters on every ack).
     private var liveMotionArmedThisLink = false
     private var liveMotionStoppedAt = Date.distantPast
@@ -2900,7 +2903,9 @@ public final class BLEManager: NSObject, ObservableObject {
         // noop-lite: upstream's RawHistoryArchive is dropped, so undecodable records are counted and
         // logged, then acked like upstream's archive-full path (an offload must not wedge on them).
         state.rejectedFramesUnarchived += frames.count
-        log("Backfill: \(frames.count) undecodable record(s) at trim=\(trim) (\(family)) NOT preserved — no reject archive in noop-lite")
+        // Counted into the 30 s "Live stats" line by type/layout instead of one line per chunk (a raw
+        // optical/IMU recording produced hundreds of these lines per pull).
+        streamDiag.noteRejected(frames)
         return true
     }
 
@@ -3227,7 +3232,10 @@ public final class BLEManager: NSObject, ObservableObject {
         guard selectedModel.deviceFamily == .whoop5, frame.count > 8,
               frame[8] == 43 || frame[8] == 51 else { return }
         if liveMotionWanted {
-            if let imu = Whoop5RawImu.decode(frame) { state.noteMotion(imu, now: now) }
+            if let imu = Whoop5RawImu.decode(frame) {
+                streamDiag.noteImuDecoded()
+                state.noteMotion(imu, now: now)
+            }
             return
         }
         guard didBond, now.timeIntervalSince(liveMotionStoppedAt) >= 3,
@@ -3322,6 +3330,15 @@ public final class BLEManager: NSObject, ObservableObject {
         finishBroadcastHrWrite()
     }
 
+    /// Log the window's "Live stats" line (if anything arrived) and start a new window.
+    private func flushStreamDiagnostics(now: Date = Date()) {
+        if let line = streamDiag.summary(seconds: Int(now.timeIntervalSince(streamDiagSince).rounded())) {
+            log(line + " · realtime armed=\(realtimeArmed) motion=\(liveMotionWanted)")
+        }
+        streamDiag = StreamDiagnostics()
+        streamDiagSince = now
+    }
+
     private func startKeepAlive() {
         keepAliveTimer?.cancel()
         let s = BLEManager.keepAliveIntervalSeconds
@@ -3349,6 +3366,7 @@ public final class BLEManager: NSObject, ObservableObject {
         // door again rather than letting an unbonded link issue puffin work that cannot land.
         guard keepAliveMayRun(connected: state.connected, didBond: didBond,
                               bonded: state.bonded, family: selectedModel.deviceFamily) else { return }
+        flushStreamDiagnostics()
         if didBond { enableLiveNotifications(reason: "keepalive") }
         // Liveness watchdog: if NOTHING has arrived for a while, the stream/link stalled.
         // Bounce the connection — the auto-rescan on disconnect re-bonds and resumes streaming.
@@ -3498,7 +3516,10 @@ public final class BLEManager: NSObject, ObservableObject {
                                        // what stops the 15-min poll spinning on a caught-up strap.
                                        emptyStreak: max(emptySyncTracker.consecutiveEmptySyncs, consecutiveEmptyOffloads),
                                        clockUntrusted: clockUntrusted) else {
-            log("Backfill: \(trigger) skipped (rate-limited; last \(last.map { Int(now - $0) } ?? -1)s ago)")
+            switch trigger {
+            case .strap, .periodic: streamDiag.noteRateLimitedSkip()   // summarised in "Live stats"
+            default: log("Backfill: \(trigger) skipped (rate-limited; last \(last.map { Int(now - $0) } ?? -1)s ago)")
+            }
             return
         }
         if beginBackfill() {
@@ -4182,6 +4203,7 @@ public final class BLEManager: NSObject, ObservableObject {
 
     /// Parse a standard BLE Heart Rate Measurement (0x2A37) via the pure StandardHeartRate parser.
     private func parseStandardHR(_ data: [UInt8]) {
+        streamDiag.noteStandardHR()
         guard let m = StandardHeartRate.parse(data) else {
             log("HR notify parse failed: \(hex(data))")
             return
@@ -5822,6 +5844,7 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
                         continue
                     }
                     router.handle(frame: frame)
+                    streamDiag.noteLiveFrame(frame)
                     handleLiveImuFrame(frame)
                     // Broadcast HR (upstream #1061): the 119 write ack (recorded, never the proof) and the
                     // 121 read-back that decides the verdict. Both no-op unless a write is being verified.
