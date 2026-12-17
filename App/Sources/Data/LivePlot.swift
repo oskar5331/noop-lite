@@ -130,20 +130,34 @@ enum LivePlotBuilder {
         let key: Int
         var sum: Double
         var count: Int
+        /// Count of reading gaps between this column's first sample and now (0 = newest stretch).
+        let gapsSinceNow: Int
     }
 
     private static func bucket(_ values: [Double?], window: Int, width: Double,
                                fraction: (Double) -> Double) -> [Column] {
         var byKey: [Int: Column] = [:]
         let n = values.count
+        // A break in the line is a break in the readings, never a jump between columns: an axis that
+        // stretches the newest seconds (the workout's Dynamic range) puts neighbouring seconds many
+        // columns apart, and every point then became its own one-point segment with no line.
+        var gaps = 0
+        var inGap = false
+        var seenValue = false
         for age in 0..<max(0, window) {
             let i = n - 1 - age
             guard i >= 0 else { break }
-            guard let v = values[i] else { continue }
+            guard let v = values[i] else {
+                inGap = seenValue
+                continue
+            }
+            if inGap { gaps += 1 }
+            inGap = false
+            seenValue = true
             let x = width - fraction(Double(age) + 0.5) * width
             let key = Int((x / columnPt).rounded(.down))
-            byKey[key, default: Column(key: key, sum: 0, count: 0)].sum += v
-            byKey[key, default: Column(key: key, sum: 0, count: 0)].count += 1
+            byKey[key, default: Column(key: key, sum: 0, count: 0, gapsSinceNow: gaps)].sum += v
+            byKey[key, default: Column(key: key, sum: 0, count: 0, gapsSinceNow: gaps)].count += 1
         }
         let maxKey = Int((width / columnPt).rounded(.down))
         return byKey.values.filter { $0.key >= 0 && $0.key <= maxKey }.sorted { $0.key < $1.key }
@@ -154,7 +168,7 @@ enum LivePlotBuilder {
         var segment = 0
         var segments: [Int] = []
         for (i, c) in columns.enumerated() {
-            if i > 0, c.key - columns[i - 1].key > 1 { segment += 1 }
+            if i > 0, c.gapsSinceNow != columns[i - 1].gapsSinceNow { segment += 1 }
             segments.append(segment)
         }
         let means = columns.map { $0.sum / Double($0.count) }

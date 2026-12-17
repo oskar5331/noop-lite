@@ -29,8 +29,11 @@ included:
   - App/Sources/Data/HRCoverage.swift
   - App/Sources/Data/StepTotals.swift
   - App/Sources/Data/SqueezeAxis.swift
+  - App/Sources/Data/WorkoutDynamicAxis.swift
   - App/Sources/Data/LivePlot.swift
   - App/Sources/App/GlanceLogic.swift
+  - App/Sources/App/WorkoutDetail.swift
+  - App/Sources/App/AppModel+WorkoutUI.swift
   - App/Sources/Workout
   - App/Widgets
   - App/Shared
@@ -39,6 +42,19 @@ included:
   - App/Sources/App/BackgroundSyncScheduler.swift
   - App/Sources/App/SyncWakeLog.swift
   - AppTests/BackgroundSyncTests.swift
+  - App/Sources/App/AlarmBook.swift
+  - App/Sources/App/AlarmRefresh.swift
+  - App/Sources/App/AlarmMirror.swift
+  - App/Sources/App/AlarmKitScheduler.swift
+  - App/Sources/App/AppModel+Alarms.swift
+  - App/Sources/App/AlarmListLogic.swift
+  - App/Sources/App/Reminders.swift
+  - AppTests/AlarmBookTests.swift
+  - AppTests/AlarmRefreshTests.swift
+  - AppTests/AlarmListWriteTests.swift
+  - AppTests/AlarmListLogicTests.swift
+  - AppTests/RemindersTests.swift
+  - AppTests/AlarmMirrorTests.swift
   - AppTests/Support
   - AppTests/FakeStrapTests.swift
   - AppTests/AlarmSlotTestTests.swift
@@ -50,18 +66,26 @@ included:
   - AppTests/StreamDiagnosticsTests.swift
   - AppTests/GlanceLogicTests.swift
   - AppTests/SqueezeAxisTests.swift
+  - AppTests/WorkoutDynamicAxisTests.swift
+  - AppTests/RestCueScheduleTests.swift
+  - AppTests/WorkoutTickThrottleTests.swift
+  - AppTests/LiveActivityIntentTests.swift
   - AppTests/ThemeTokensTests.swift
   - AppTests/WorkoutSetupTests.swift
   - AppTests/RestTimerTests.swift
   - AppTests/ActiveWorkoutStateTests.swift
   - AppTests/WorkoutTextTests.swift
+  - AppTests/PostSyncRecountTests.swift
   - AppTests/WorkoutFactsTests.swift
+  - AppTests/WorkoutDetailTests.swift
   - AppTests/DoubleTapDelayTests.swift
   - AppTests/WorkoutRecentsTests.swift
   - AppTests/WorkoutRealtimeTests.swift
   - AppTests/WorkoutRecorderTests.swift
   - AppTests/DoubleTapTestTests.swift
   - AppTests/LiveActivityUpdatePolicyTests.swift
+  - Packages/WhoopProtocol/Sources/WhoopProtocol/AlarmPlanner.swift
+  - Packages/WhoopProtocol/Tests/WhoopProtocolTests/AlarmPlannerTests.swift
   - Packages/DebugLog/Sources
   - Packages/DebugLog/Tests
 

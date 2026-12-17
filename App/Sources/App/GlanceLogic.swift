@@ -97,9 +97,16 @@ enum AlarmDays {
 }
 
 enum AlarmText {
-    /// "in 14 h 2 min", "in 45 min", "in 3 h", "in 1 min" (rounded up to the next minute).
+    private static let minutesPerDay = 1_440
+
+    /// "in 14 h 2 min", "in 45 min", "in 3 h", "in 1 min" (rounded up to the next minute); from 24 h on
+    /// days and hours only: "in 3 d 4 h", "in 2 d".
     static func countdown(from now: Date, to fire: Date) -> String {
         let minutes = max(1, Int((fire.timeIntervalSince(now) / 60).rounded(.up)))
+        if minutes >= minutesPerDay {
+            let d = minutes / minutesPerDay, h = (minutes % minutesPerDay) / 60
+            return h == 0 ? "in \(d) d" : "in \(d) d \(h) h"
+        }
         let h = minutes / 60, m = minutes % 60
         if h == 0 { return "in \(m) min" }
         if m == 0 { return "in \(h) h" }

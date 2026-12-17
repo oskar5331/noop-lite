@@ -13,6 +13,7 @@ struct WorkoutsView: View {
     let onRecording: () -> Void
     @State private var summaries: [WorkoutSummary]?
     @State private var loadedAt = Date()
+    @State private var opened: WorkoutRef?
 
     private struct RefreshKey: Hashable {
         let isCurrent: Bool
@@ -37,6 +38,7 @@ struct WorkoutsView: View {
             summaries = await model.loadWorkoutSummaries()
             loadedAt = Date()
         }
+        .sheet(item: $opened) { WorkoutSummaryView(workoutId: $0.id).themed() }
     }
 
     @ViewBuilder private var content: some View {
@@ -46,7 +48,10 @@ struct WorkoutsView: View {
             List {
                 ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
                     Section {
-                        ForEach(group.items, id: \.record.id) { row($0) }
+                        ForEach(group.items, id: \.record.id) { item in
+                            Button { opened = WorkoutRef(id: item.record.id) } label: { row(item) }
+                                .buttonStyle(.plain)
+                        }
                     } header: {
                         GroupHeader(group.title)
                     }
@@ -84,6 +89,9 @@ struct WorkoutsView: View {
                 .monospacedDigit()
         }
         .padding(.vertical, ThemeSpace.s1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
     }
 }

@@ -30,6 +30,8 @@ private struct Pages: View {
     @State private var showLive = false
     @State private var showSetup = false
     @State private var showRecording = false
+    /// The Alarm page's edit sheet or confirm dialog is up (a ring cover cannot present over it).
+    @State private var alarmEditorOpen = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -41,7 +43,7 @@ private struct Pages: View {
                     .tag(RootView.Page.now)
                 NightView(onSettings: { showSettings = true })
                     .tag(RootView.Page.night)
-                AlarmView(onSettings: { showSettings = true })
+                AlarmView(onSettings: { showSettings = true }, editorOpen: $alarmEditorOpen)
                     .tag(RootView.Page.alarm)
                 WorkoutsView(isCurrent: page == .workouts, workout: model.workout,
                              onSettings: { showSettings = true }, onNew: { showSetup = true },
@@ -56,6 +58,13 @@ private struct Pages: View {
         .modifier(WorkoutPresentation(workout: model.workout, page: $page, showSettings: $showSettings,
                                       showLive: $showLive, showSetup: $showSetup,
                                       showRecording: $showRecording))
+        .modifier(AlarmRingingPresentation(
+            sheetOpen: showSettings || showLive || showSetup || showRecording || alarmEditorOpen,
+            closeSheets: {
+                showSettings = false; showLive = false; showSetup = false; showRecording = false
+            },
+            recordingOpen: showRecording,
+            reopenRecording: { showRecording = model.workout.active != nil }))
     }
 
     /// Now's REC button. Off then on the next run loop, so a flag left true by a presentation that
@@ -69,7 +78,7 @@ private struct Pages: View {
 /// The settings, live and setup sheets and the recording cover. The recording opens whenever a
 /// workout becomes active (Start, Quick start, or one resumed after the app was killed, even before
 /// the first render), once any sheet is gone (a cover cannot present over one), and closes when it
-/// ends, landing on the Workouts page.
+/// ends, landing on the Workouts page under the ended workout's overview sheet.
 private struct WorkoutPresentation: ViewModifier {
     @ObservedObject var workout: WorkoutRecorder
     @Binding var page: RootView.Page
@@ -78,13 +87,19 @@ private struct WorkoutPresentation: ViewModifier {
     @Binding var showSetup: Bool
     @Binding var showRecording: Bool
     @State private var recordingAfterSheet = false
+    /// The workout whose End was just held; its overview opens once the recording cover is gone.
+    @State private var endingWorkout: Int64?
+    @State private var summary: WorkoutRef?
 
     func body(content: Content) -> some View {
         content
             .sheet(isPresented: $showSettings, onDismiss: presentPending) { SettingsView().themed() }
             .sheet(isPresented: $showLive, onDismiss: presentPending) { LiveView().themed() }
             .sheet(isPresented: $showSetup, onDismiss: presentPending) { WorkoutSetupView().themed() }
-            .fullScreenCover(isPresented: $showRecording) { WorkoutRecordingView(workout: workout).themed() }
+            .fullScreenCover(isPresented: $showRecording, onDismiss: presentSummary) {
+                WorkoutRecordingView(workout: workout, onEnding: { endingWorkout = $0 }).themed()
+            }
+            .sheet(item: $summary) { WorkoutSummaryView(workoutId: $0.id).themed() }
             .onChange(of: workout.active != nil, initial: true) { wasActive, isActive in
                 if isActive {
                     if showSetup || showSettings || showLive {
@@ -101,6 +116,14 @@ private struct WorkoutPresentation: ViewModifier {
                     withAnimation { page = .workouts }
                 }
             }
+    }
+
+    /// After the cover closes: the overview of a workout that just ended. A cover minimized while the
+    /// workout still records leaves nothing to show.
+    private func presentSummary() {
+        defer { endingWorkout = nil }
+        guard workout.active == nil, let id = endingWorkout else { return }
+        summary = WorkoutRef(id: id)
     }
 
     private func presentPending() {

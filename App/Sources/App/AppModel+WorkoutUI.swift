@@ -39,4 +39,27 @@ extension AppModel {
             return []
         }
     }
+
+    /// The workout summary scan covers this many workouts when looking one up by id.
+    static let workoutDetailLookupLimit = 1_000
+    /// Samples read for one workout: 1 Hz for a day.
+    static let workoutDetailSampleLimit = 86_400
+
+    /// One stored workout with its heart rate and marks; nil when it is gone or the read fails (logged).
+    func loadWorkoutDetail(id: Int64, now: Date = Date()) async -> WorkoutDetail? {
+        guard let store = repo.store else { return nil }
+        do {
+            let nowSeconds = Int(now.timeIntervalSince1970)
+            let summaries = try await store.workoutSummaries(limit: Self.workoutDetailLookupLimit, now: nowSeconds)
+            guard let record = summaries.first(where: { $0.record.id == id })?.record else { return nil }
+            let samples = try await store.hrSamples(deviceId: record.deviceId, from: record.startedAt,
+                                                    to: record.endedAt ?? nowSeconds,
+                                                    limit: Self.workoutDetailSampleLimit)
+            let marks = try await store.workoutMarks(workoutId: id)
+            return WorkoutDetail(record: record, samples: samples, marks: marks)
+        } catch {
+            live.append(log: Self.stamped("Workout: detail failed: \(error)"))
+            return nil
+        }
+    }
 }
