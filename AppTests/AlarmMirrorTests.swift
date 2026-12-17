@@ -26,7 +26,8 @@ final class AlarmMirrorTests: XCTestCase {
     func testDiffKeepsAddsAndCancelsOnlyPendingOnes() {
         let kept = MirrorAlarm(id: UUID(), occurrenceFireAt: now.addingTimeInterval(600), title: "Alarm")
         let stale = MirrorAlarm(id: UUID(), occurrenceFireAt: now.addingTimeInterval(1200), title: "Alarm")
-        let ringing = MirrorAlarm(id: UUID(), occurrenceFireAt: now.addingTimeInterval(-30), title: "Alarm")
+        // Strap fired 90 s ago, so its backup has been ringing for 30 s: never cancelled from here.
+        let ringing = MirrorAlarm(id: UUID(), occurrenceFireAt: now.addingTimeInterval(-90), title: "Alarm")
         let wanted = [(fireAt: now.addingTimeInterval(600), title: "Alarm"), (fireAt: now.addingTimeInterval(1800), title: "Alarm")]
         let diff = AlarmMirrorPlan.diff(desired: wanted, existing: [kept, stale, ringing], now: now)
         XCTAssertEqual(diff.keep, [kept])

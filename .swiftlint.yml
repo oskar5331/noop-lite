@@ -40,10 +40,12 @@ included:
   - App/Sources/App/AlarmMirror.swift
   - App/Sources/App/AlarmKitScheduler.swift
   - App/Sources/App/AppModel+Alarms.swift
+  - App/Sources/App/AlarmListLogic.swift
   - App/Sources/App/Reminders.swift
   - AppTests/AlarmBookTests.swift
   - AppTests/AlarmRefreshTests.swift
   - AppTests/AlarmListWriteTests.swift
+  - AppTests/AlarmListLogicTests.swift
   - AppTests/RemindersTests.swift
   - AppTests/AlarmMirrorTests.swift
   - AppTests/Support

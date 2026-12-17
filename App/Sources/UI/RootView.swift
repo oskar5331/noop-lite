@@ -56,6 +56,8 @@ private struct Pages: View {
         .modifier(WorkoutPresentation(workout: model.workout, page: $page, showSettings: $showSettings,
                                       showLive: $showLive, showSetup: $showSetup,
                                       showRecording: $showRecording))
+        .modifier(AlarmRingingPresentation(sheetOpen: showSettings || showLive || showSetup,
+                                           closeSheets: { showSettings = false; showLive = false; showSetup = false }))
     }
 
     /// Now's REC button. Off then on the next run loop, so a flag left true by a presentation that
