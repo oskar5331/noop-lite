@@ -24,8 +24,13 @@ public enum LogLine {
     public static func classify(_ raw: String) -> (LogChannel, String) {
         let text = stripLegacyStamp(raw)
         if text.hasPrefix("strap: ") { return (.firmware, String(text.dropFirst(7))) }
+        if text.hasPrefix("strap@"), let end = text.range(of: ": ") {
+            // strap@<unix seconds>: text — keep the strap's own time in front for the writer to read.
+            return (.firmware, String(text[text.index(text.startIndex, offsetBy: 6)..<end.lowerBound]) + "|" + text[end.upperBound...])
+        }
         if text.hasPrefix("USER ") { return (.user, String(text.dropFirst(5))) }
         if text.hasPrefix("STATE ") { return (.state, String(text.dropFirst(6))) }
+        if text.hasPrefix("Probe: DOUBLE_TAP") { return (.state, "strap event " + text.dropFirst(7)) }
         if text.hasPrefix("Probe: ") { return (.user, "PROBE " + text.dropFirst(7)) }
         if text.hasPrefix("→ ") || text.hasPrefix("-> ") { return (.bleTx, text) }
         let lower = text.lowercased()
@@ -36,6 +41,17 @@ public enum LogLine {
         }
         for key in stateKeywords where lower.contains(key) { return (.state, text) }
         return (.app, text)
+    }
+
+    /// Split `<unix>|text` (from a `strap@<unix>: text` line) into the strap time and the text.
+    public static func splitStrapTime(_ s: String) -> (Double?, String) {
+        guard let bar = s.firstIndex(of: "|"), let t = Double(s[..<bar]) else { return (nil, s) }
+        return (t, String(s[s.index(after: bar)...]))
+    }
+
+    /// `HH:mm:ss.SSS` local, for the strap's own time on firmware lines.
+    public static func shortStamp(_ date: Date, timeZone: TimeZone) -> String {
+        String(isoStamp(date, timeZone: timeZone).dropFirst(11).prefix(12))
     }
 
     static let stateKeywords = [
