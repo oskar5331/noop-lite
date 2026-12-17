@@ -26,6 +26,10 @@ To pull a later upstream fix, diff the upstream path from the commit below and a
 | App/Sources/Workout/WorkoutLiveActivity.swift | Strand/Widgets/LiveActivityController.swift (start / update / stale date / 8 h renewal / end, trimmed; pacing moved to `LiveActivityUpdatePolicy`) | 2a1de76 |
 | App/Shared/WorkoutActivityAttributes.swift | StrandiOSShared/LiveActivityAttributes.swift (attributes shape only) | 2a1de76 |
 | App/Widgets/{NoopLiteWidgetBundle, WorkoutLiveActivity}.swift, App/Widgets/Info.plist | StrandiOSWidgets/{NOOPWidgetBundle, NOOPLiveActivity}.swift, Info.plist (layout rewritten for the workout banner; no app group) | 2a1de76 |
+| App/Sources/App/TestCardController.swift | StrandiOS/Widgets/SyncLiveActivityController.swift `startFromShortcut` / `request` and StrandiOS/App/AppModel+iOS.swift `startStrapSyncFromShortcut` wait-for-model loop (trimmed to one start / end, plus Probe lines) | 2a1de76 |
+| App/Sources/App/TestCardIntent.swift | StrandiOS/System/NOOPAppIntents.swift `SyncStrapIntent` + `NOOPShortcuts` (one intent; queue removed) | 2a1de76 |
+| App/Shared/TestCardActivityAttributes.swift, App/Widgets/TestCardLiveActivity.swift | StrandiOSShared/SyncActivityAttributes.swift, StrandiOSWidgets/SyncLiveActivity.swift (shape only; layout rewritten for the test card) | 2a1de76 |
+| AppModel `static weak var shared` | Strand/App/AppModel.swift `shared` (#42) | 2a1de76 |
 
 New in noop-lite (no upstream counterpart): `App/Sources/Workout/LiveActivityUpdatePolicy.swift`, `AppTests/LiveActivityUpdatePolicyTests.swift`, `App/Sources/BLE/{StrapTransport, StreamDiagnostics}.swift`,
 `App/Sources/Data/{NightMetrics, Repository, LiveMetrics, HRCoverage, StepTotals, SqueezeAxis, LivePlot}.swift` (Repository replaces upstream's 3.5k-line one),

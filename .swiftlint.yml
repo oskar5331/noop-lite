@@ -38,6 +38,10 @@ included:
   - App/Sources/App/BackgroundSync.swift
   - App/Sources/App/BackgroundSyncScheduler.swift
   - App/Sources/App/SyncWakeLog.swift
+  - App/Sources/App/TestCardPlan.swift
+  - App/Sources/App/TestCardController.swift
+  - App/Sources/App/TestCardIntent.swift
+  - AppTests/TestCardPlanTests.swift
   - AppTests/BackgroundSyncTests.swift
   - AppTests/Support
   - AppTests/FakeStrapTests.swift
