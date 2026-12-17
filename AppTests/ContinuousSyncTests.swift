@@ -81,3 +81,13 @@ final class ContinuousSyncTests: XCTestCase {
         XCTAssertEqual(BackfillPolicy.periodicFloorSeconds, 300)
     }
 }
+
+final class LiveMotionStartTests: XCTestCase {
+    func testStartedOnlyWhenAnImuFrameArrivedAfterTheRequest() {
+        let t0 = Date(timeIntervalSince1970: 1_000)
+        XCTAssertFalse(BLEManager.liveMotionStarted(startedAt: t0, lastImuAt: nil))
+        XCTAssertFalse(BLEManager.liveMotionStarted(startedAt: nil, lastImuAt: t0))
+        XCTAssertFalse(BLEManager.liveMotionStarted(startedAt: t0, lastImuAt: t0.addingTimeInterval(-1)))
+        XCTAssertTrue(BLEManager.liveMotionStarted(startedAt: t0, lastImuAt: t0.addingTimeInterval(2)))
+    }
+}
