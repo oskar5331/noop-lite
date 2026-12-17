@@ -145,6 +145,29 @@ final class WorkoutRecorderTests: XCTestCase {
         XCTAssertEqual(rig.calls.logs.filter { $0.contains("after sync") }.count, 1, "only the first sync re-counts")
     }
 
+    func testRecountWaitsForTheSecondSyncWhenOneWasRunningAtEnd() async throws {
+        let rig = try await makeRig()
+        await rig.recorder.start(setup: setup(), activity: nil, now: t0)
+        await rig.recorder.end(now: t0.addingTimeInterval(60), syncInProgress: true)
+        await rig.recorder.historySyncCompleted(now: t0.addingTimeInterval(90))
+        XCTAssertFalse(rig.calls.logs.contains { $0.contains("after sync") })
+        await rig.recorder.historySyncCompleted(now: t0.addingTimeInterval(120))
+        XCTAssertEqual(rig.calls.logs.filter { $0.contains("after sync") }.count, 1)
+    }
+
+    func testRestRemainingPublishesWholeSecondsRoundedUp() async throws {
+        let rig = try await makeRig()
+        await rig.recorder.start(setup: setup(rest: 60), activity: nil, now: t0)
+        await rig.recorder.mark(source: .button, strapTs: nil, now: t0)
+        rig.recorder.tick(now: t0.addingTimeInterval(10.25), bpm: nil)
+        XCTAssertEqual(rig.recorder.restRemaining, 50)
+        var changes = 0
+        let sub = rig.recorder.$restRemaining.dropFirst().sink { _ in changes += 1 }
+        for step in 0..<3 { rig.recorder.tick(now: t0.addingTimeInterval(10.5 + Double(step) * 0.25), bpm: nil) }
+        sub.cancel()
+        XCTAssertEqual(changes, 0)
+    }
+
     func testTheRecountTimesOutWhenNoSyncCompletes() async throws {
         let rig = try await makeRig()
         await rig.recorder.start(setup: setup(), activity: nil, now: t0)

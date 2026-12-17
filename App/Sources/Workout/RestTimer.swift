@@ -36,7 +36,9 @@ struct RestTimer: Equatable, Codable {
 
     /// The strap cue due now (see `RestCueSchedule`); nil when idle or nothing new is due.
     mutating func nextCue(now: Date) -> RestCueSchedule.Cue? {
-        guard let left = remaining(now: now) else { return nil }
+        guard let startedAt, let left = remaining(now: now) else { return nil }
+        let pastEnd = now.timeIntervalSince(startedAt) - seconds
+        guard pastEnd <= RestCueSchedule.lateCueGraceSeconds else { return nil }
         return cueSchedule.due(remaining: left, totalSeconds: seconds)
     }
 

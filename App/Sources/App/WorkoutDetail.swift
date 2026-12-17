@@ -22,6 +22,19 @@ struct WorkoutDetail: Equatable {
         self.record = record
         self.samples = samples.sorted { $0.ts < $1.ts }
         self.marks = marks
+        self.chartPoints = Self.makeChartPoints(self.samples, start: record.startedAt)
+    }
+
+    private static func makeChartPoints(_ samples: [HRSample], start: Int) -> [ChartPoint] {
+        let raw = samples.map { ChartPoint(minutes: minutes(ts: Double($0.ts), start: start), bpm: Double($0.bpm)) }
+        guard raw.count > maxChartPoints else { return raw }
+        let bucket = Int((Double(raw.count) / Double(maxChartPoints)).rounded(.up))
+        return stride(from: 0, to: raw.count, by: bucket).map { from in
+            let slice = raw[from..<min(from + bucket, raw.count)]
+            let n = Double(slice.count)
+            return ChartPoint(minutes: slice.reduce(0) { $0 + $1.minutes } / n,
+                              bpm: slice.reduce(0) { $0 + $1.bpm } / n)
+        }
     }
 
     var startDate: Date { Date(timeIntervalSince1970: TimeInterval(record.startedAt)) }
@@ -42,18 +55,8 @@ struct WorkoutDetail: Equatable {
     var gapsOverThreshold: Int { WorkoutFacts.compute(samples).gapsOverThreshold }
 
     /// Elapsed minutes since the start, averaged into buckets when there are more than `maxChartPoints`.
-    var chartPoints: [ChartPoint] {
-        let raw = samples.map { ChartPoint(minutes: Self.minutes(ts: Double($0.ts), start: record.startedAt),
-                                           bpm: Double($0.bpm)) }
-        guard raw.count > Self.maxChartPoints else { return raw }
-        let bucket = Int((Double(raw.count) / Double(Self.maxChartPoints)).rounded(.up))
-        return stride(from: 0, to: raw.count, by: bucket).map { from in
-            let slice = raw[from..<min(from + bucket, raw.count)]
-            let n = Double(slice.count)
-            return ChartPoint(minutes: slice.reduce(0) { $0 + $1.minutes } / n,
-                              bpm: slice.reduce(0) { $0 + $1.bpm } / n)
-        }
-    }
+    /// Computed once at init: the view reads it on every redraw.
+    let chartPoints: [ChartPoint]
 
     /// Mark positions in elapsed minutes (marks are stored in phone-clock milliseconds).
     var markMinutes: [Double] {
@@ -68,29 +71,10 @@ struct WorkoutDetail: Equatable {
     private static func minutes(ts: Double, start: Int) -> Double { max(0, (ts - Double(start)) / 60) }
 }
 
-/// Re-joins the live graph's plot segments: the plot starts a new segment wherever two 3 pt columns
-/// are not adjacent, which on a young squeezed window is between every pair of points, and a
-/// one-point segment draws nothing in Swift Charts.
+/// Helpers for the live graph's plot segments.
 enum PlotSegments {
-    /// Points closer than this stay on one line even across an empty column (a real reading gap
-    /// is much wider).
-    static let joinGapPt = 24.0
-
-    static func joined(_ points: [LivePlotPoint], widthPt: Double) -> [LivePlotPoint] {
-        let maxGapX = joinGapPt / max(widthPt, 1)
-        var segment = 0
-        var out: [LivePlotPoint] = []
-        for (i, p) in points.enumerated() {
-            if i > 0 {
-                let previous = points[i - 1]
-                if p.segment != previous.segment, p.x - previous.x > maxGapX { segment += 1 }
-            }
-            out.append(LivePlotPoint(x: p.x, bpm: p.bpm, segment: segment))
-        }
-        return out
-    }
-
-    /// Points alone in their segment, which need a dot to show at all.
+    /// Points alone in their segment, which need a dot to show at all: a one-point segment draws no
+    /// line in Swift Charts.
     static func lone(_ points: [LivePlotPoint]) -> [LivePlotPoint] {
         let counts = Dictionary(grouping: points, by: \.segment).mapValues(\.count)
         return points.filter { counts[$0.segment] == 1 }

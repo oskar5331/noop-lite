@@ -178,6 +178,8 @@ final class AppModel: ObservableObject {
             case .none, .ensureRunning: break
             }
             self.liveActivityWorkoutId = state?.workoutId
+            // The value handed in, not `workout.active` (willSet): the clock runs only while recording in the foreground.
+            if state == nil { self.stopWorkoutClock() } else if self.appActive, self.workoutClock == nil { self.startWorkoutClock() }
         }.store(in: &cancellables)
         // Frames arrive while locked too, so the rest cues stay on time between HR samples.
         live.onFrameRouted = { [weak self] in self?.clockTick() }
@@ -279,6 +281,19 @@ final class AppModel: ObservableObject {
 
     // MARK: - Live mode (app in the foreground)
 
+    /// The 0.25 s clock behind the rest cues; invalidates first so it can never run twice.
+    private func startWorkoutClock() {
+        workoutClock?.invalidate()
+        workoutClock = Timer.scheduledTimer(withTimeInterval: WorkoutTickThrottle.timerIntervalSeconds, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.clockTick() }
+        }
+    }
+
+    private func stopWorkoutClock() {
+        workoutClock?.invalidate()
+        workoutClock = nil
+    }
+
     /// The app came to the foreground: ask for the full live stream, plus motion if enabled.
     func enterLiveMode() {
         appActive = true
@@ -288,18 +303,14 @@ final class AppModel: ObservableObject {
            let state = workout.active {
             workoutLiveActivity.ensureRunning(activity: state.activity, startedAt: state.startedAt, bpm: workout.currentBpm)
         }
-        workoutClock?.invalidate()
-        workoutClock = Timer.scheduledTimer(withTimeInterval: WorkoutTickThrottle.timerIntervalSeconds, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.clockTick() }
-        }
+        if workout.active != nil { startWorkoutClock() }
         debugLogger?.record(.state, "live mode on (motion \(liveMotion ? "on" : "off"))")
     }
 
     /// The app left the foreground: drop the heavy streams. Continuous sync keeps HR + R-R flowing.
     func exitLiveMode() {
         appActive = false
-        workoutClock?.invalidate()
-        workoutClock = nil
+        stopWorkoutClock()
         ble.stopLiveMotion()
         ble.stopRealtime()
         debugLogger?.record(.state, "live mode off")

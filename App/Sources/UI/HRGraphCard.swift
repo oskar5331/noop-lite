@@ -53,7 +53,7 @@ struct HRGraphCard: View {
     private var chart: some View {
         Group {
             if let plot, !plot.points.isEmpty {
-                LiveHRChart(plot: plot, widthPt: Double(chartWidth))
+                LiveHRChart(plot: plot)
             } else {
                 Text("--")
                     .textStyle(ThemeType.callout)
@@ -75,10 +75,9 @@ struct HRGraphCard: View {
 private struct LiveHRChart: View {
     @Environment(\.theme) private var theme
     let plot: LivePlot
-    let widthPt: Double
 
     var body: some View {
-        let points = PlotSegments.joined(plot.points, widthPt: widthPt)
+        let points = plot.points
         let lone = PlotSegments.lone(points)
         Chart {
             ForEach(Array(points.enumerated()), id: \.offset) { _, p in

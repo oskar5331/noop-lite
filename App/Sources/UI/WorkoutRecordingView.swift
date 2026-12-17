@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// The recording screen (full-screen cover): live heart rate, elapsed time, the graph, Mark, and a
-/// held End. The chevron minimizes without ending; RootView closes the cover when the workout ends.
+/// The recording screen (full-screen cover): live heart rate, elapsed time and max, a range picker and
+/// the graph, the rest countdown, Mark, and a held End. The chevron minimizes without ending; RootView closes the cover when the workout ends.
 struct WorkoutRecordingView: View {
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
@@ -13,7 +13,8 @@ struct WorkoutRecordingView: View {
     @State private var range: WorkoutGraphRange = .dynamic
     @State private var ending = false
 
-    /// The recorder's countdown and rest timer advance once a second.
+    /// Re-evaluates the recorder's clock once a second while the cover is showing; the rest cues
+    /// themselves ride the app's 0.25 s timer and strap frames.
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     /// Fixed layout, no scrolling: everything fits an iPhone 13 to 15 screen.
@@ -116,9 +117,10 @@ struct WorkoutRecordingView: View {
     private func end() {
         guard !ending, let id = workout.active?.workoutId else { return }
         ending = true
+        let syncWasRunning = live.backfilling
         onEnding(id)
         Task {
-            await workout.end(now: Date())
+            await workout.end(now: Date(), syncInProgress: syncWasRunning)
             ending = false   // still recording if the store refused; RootView closes the cover otherwise
         }
     }

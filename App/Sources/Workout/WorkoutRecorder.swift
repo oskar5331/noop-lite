@@ -135,8 +135,8 @@ final class WorkoutRecorder: ObservableObject {
         }
         expirePendingRecount(now: now)
         guard var state = active else { return }
-        let remaining = state.restTimer.remaining(now: now)
-        if restRemaining != remaining { restRemaining = remaining }   // no publish per frame while idle
+        let remaining = Self.wholeSeconds(state.restTimer.remaining(now: now))
+        if restRemaining != remaining { restRemaining = remaining }   // publishes once a second at most
         if let cue = state.restTimer.nextCue(now: now) {
             update(state, now: now)
             let pulses = Self.cappedPulses(cue.pulses)
@@ -147,7 +147,9 @@ final class WorkoutRecorder: ObservableObject {
 
     // MARK: - End
 
-    func end(now: Date) async {
+    /// `syncInProgress`: a history sync was already running when End was pressed. It may have started
+    /// before the workout's last samples were on the strap, so the re-count waits for the next one.
+    func end(now: Date, syncInProgress: Bool = false) async {
         guard let state = active, let store else { return }
         let endedAt = Self.seconds(now)
         do {
@@ -162,7 +164,8 @@ final class WorkoutRecorder: ObservableObject {
         active = nil
         restRemaining = nil
         pendingRecount = PostSyncRecount(workoutId: state.workoutId, startedAt: Self.seconds(state.startedAt),
-                                         endedAt: endedAt, requestedAt: now)
+                                         endedAt: endedAt, requestedAt: now,
+                                         requiredCompletions: PostSyncRecount.completions(syncInProgress: syncInProgress))
         requestSync()
         log("Workout: end #\(state.workoutId), \(markCount) marks")
         if let facts = await facts(from: Self.seconds(state.startedAt), to: endedAt, store: store) {
@@ -183,11 +186,15 @@ final class WorkoutRecorder: ObservableObject {
 
     // MARK: - Re-count after the End sync
 
-    /// A history sync finished. The first one after End has delivered the strap's stored HR for the workout,
+    /// A history sync finished. The first one after End (the second when one was already running at End) has delivered the strap's stored HR for the workout,
     /// which the facts logged at End could not see: re-read and log them once.
     func historySyncCompleted(now: Date) async {
         expirePendingRecount(now: now)
-        guard let pending = pendingRecount, let store else { return }
+        guard var pending = pendingRecount, let store else { return }
+        guard pending.recordCompletion() else {
+            pendingRecount = pending
+            return
+        }
         pendingRecount = nil
         if let facts = await facts(from: pending.startedAt, to: pending.endedAt, store: store) {
             log("Workout: #\(pending.workoutId) after sync: \(facts.summary)")
@@ -250,9 +257,12 @@ final class WorkoutRecorder: ObservableObject {
     /// Publishes `state` and persists it for resume.
     private func update(_ state: ActiveWorkoutState, now: Date) {
         active = state
-        restRemaining = state.restTimer.remaining(now: now)
+        restRemaining = Self.wholeSeconds(state.restTimer.remaining(now: now))
         state.store(in: defaults)
     }
+
+    /// Rounded up, so the countdown shows 1 until it ends and the view redraws once a second, not per tick.
+    private static func wholeSeconds(_ remaining: TimeInterval?) -> TimeInterval? { remaining.map { $0.rounded(.up) } }
 
     private static func seconds(_ date: Date) -> Int { Int(date.timeIntervalSince1970) }
     private static func milliseconds(_ date: Date) -> Int64 { Int64(date.timeIntervalSince1970 * 1_000) }

@@ -22,6 +22,10 @@ struct RestCueSchedule: Codable, Equatable {
         Cue(remainingSeconds: 1, pulses: finalPulses)
     ]
 
+    /// A tick later than this past the countdown's end fires nothing: after an app kill / resume or a
+    /// reconnect a stale "go" buzz minutes late would be wrong (2 s covers a slow timer or a busy main thread).
+    static let lateCueGraceSeconds: TimeInterval = 2
+
     /// How many cues (in order) are spent: fired, or skipped because a later one was already due.
     private(set) var spentCount = 0
 

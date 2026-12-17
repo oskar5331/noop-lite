@@ -49,11 +49,9 @@ final class WorkoutDetailTests: XCTestCase {
         XCTAssertGreaterThan(detail.chartPoints.count, WorkoutDetail.maxChartPoints / 2)
     }
 
-    func testPlotSegmentsJoinCloseGapsOnly() {
-        let points = [LivePlotPoint(x: 0.0, bpm: 70, segment: 0), LivePlotPoint(x: 0.04, bpm: 71, segment: 1),
-                      LivePlotPoint(x: 0.5, bpm: 72, segment: 2)]
-        let joined = PlotSegments.joined(points, widthPt: 300)
-        XCTAssertEqual(joined.map(\.segment), [0, 0, 1])
-        XCTAssertEqual(PlotSegments.lone(joined).map(\.x), [0.5])
+    func testLonePointsAreTheSinglePointSegments() {
+        let points = [LivePlotPoint(x: 0.0, bpm: 70, segment: 0), LivePlotPoint(x: 0.04, bpm: 71, segment: 0),
+                      LivePlotPoint(x: 0.5, bpm: 72, segment: 1)]
+        XCTAssertEqual(PlotSegments.lone(points).map(\.x), [0.5])
     }
 }

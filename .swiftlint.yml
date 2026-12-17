@@ -58,6 +58,7 @@ included:
   - AppTests/RestTimerTests.swift
   - AppTests/ActiveWorkoutStateTests.swift
   - AppTests/WorkoutTextTests.swift
+  - AppTests/PostSyncRecountTests.swift
   - AppTests/WorkoutFactsTests.swift
   - AppTests/WorkoutDetailTests.swift
   - AppTests/DoubleTapDelayTests.swift

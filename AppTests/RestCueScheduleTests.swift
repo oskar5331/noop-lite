@@ -39,11 +39,18 @@ final class RestCueScheduleTests: XCTestCase {
         XCTAssertNil(timer.nextCue(now: t0.addingTimeInterval(76)))
     }
 
-    func testOneVeryLateTickIsASingleFinalCue() {
+    func testAVeryLateTickFiresNothing() {
         var timer = RestTimer()
         timer.start(at: t0, seconds: 60)
-        XCTAssertEqual(timer.nextCue(now: t0.addingTimeInterval(500)), RestCueSchedule.Cue(remainingSeconds: 1, pulses: 3))
+        XCTAssertNil(timer.nextCue(now: t0.addingTimeInterval(500)))
         XCTAssertNil(timer.nextCue(now: t0.addingTimeInterval(501)))
+    }
+
+    func testATickJustPastTheEndStillFiresTheFinalCue() {
+        var timer = RestTimer()
+        timer.start(at: t0, seconds: 60)
+        XCTAssertEqual(timer.nextCue(now: t0.addingTimeInterval(61.5)), RestCueSchedule.Cue(remainingSeconds: 1, pulses: 3))
+        XCTAssertNil(timer.nextCue(now: t0.addingTimeInterval(62)))
     }
 
     func testANewMarkRestartsTheSchedule() {
