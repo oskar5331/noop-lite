@@ -26,7 +26,9 @@ public enum NightMetrics {
     /// Band sleep-state code for "asleep" (`SleepStateSample.state`: 0 wake / 1 still / 2 asleep / 3 up).
     public static let asleepState = 2
     /// A gap longer than this between two sleep-state samples is not counted (strap off, sync hole).
-    public static let maxSleepSampleGap = 120
+    public static let maxSleepSampleGapSeconds = 120
+    /// Plausible heart-rate range for resting HR; readings outside it are sensor glitches.
+    public static let plausibleBpmRange = 30...220
     /// Physiological R-R bounds (ms) and the successive-difference artifact filter.
     public static let rrRange = 300...2000
     public static let maxSuccessiveChange = 0.20
@@ -39,20 +41,24 @@ public enum NightMetrics {
     /// The local-time window a night is read from: 18:00 the previous day to 12:00 on `day`.
     public static func window(forNightEnding day: Date, calendar: Calendar = .current) -> (start: Int, end: Int) {
         let startOfDay = calendar.startOfDay(for: day)
-        let start = calendar.date(byAdding: .hour, value: -6, to: startOfDay)!
-        let end = calendar.date(byAdding: .hour, value: 12, to: startOfDay)!
+        guard let start = calendar.date(byAdding: .hour, value: -6, to: startOfDay),
+              let end = calendar.date(byAdding: .hour, value: 12, to: startOfDay) else {
+            // Unreachable for real calendars; an empty window reads no samples.
+            let t = Int(startOfDay.timeIntervalSince1970)
+            return (t, t)
+        }
         return (Int(start.timeIntervalSince1970), Int(end.timeIntervalSince1970))
     }
 
     /// Seconds asleep: each asleep sample counts the time until the next sample, capped at
-    /// `maxSleepSampleGap`; the last sample counts 1 s. nil when there are no samples at all.
+    /// `maxSleepSampleGapSeconds`; the last sample counts 1 s. nil when there are no samples at all.
     public static func sleepSeconds(_ samples: [SleepStateSample]) -> Int? {
         guard !samples.isEmpty else { return nil }
         let s = samples.sorted { $0.ts < $1.ts }
         var total = 0
         for i in s.indices where s[i].state == asleepState {
             let next = i + 1 < s.count ? s[i + 1].ts : s[i].ts + 1
-            total += min(max(next - s[i].ts, 0), maxSleepSampleGap)
+            total += min(max(next - s[i].ts, 0), maxSleepSampleGapSeconds)
         }
         return total
     }
@@ -67,7 +73,7 @@ public enum NightMetrics {
     /// Lowest mean of any `restingBucketSeconds` bucket holding at least `minSamplesPerBucket` samples.
     public static func restingHR(_ samples: [HRSample]) -> Int? {
         var buckets: [Int: (sum: Int, n: Int)] = [:]
-        for s in samples where (30...220).contains(s.bpm) {
+        for s in samples where plausibleBpmRange.contains(s.bpm) {
             let k = s.ts / restingBucketSeconds
             let b = buckets[k] ?? (0, 0)
             buckets[k] = (b.sum + s.bpm, b.n + 1)

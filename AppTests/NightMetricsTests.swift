@@ -49,9 +49,9 @@ final class NightMetricsTests: XCTestCase {
         XCTAssertNil(NightMetrics.rmssd([RRInterval(ts: 0, rrMs: 800), RRInterval(ts: 1, rrMs: 810)]))
     }
 
-    func testWindowIsSixPmToNoon() {
+    func testWindowIsSixPmToNoon() throws {
         var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(identifier: "UTC")!
+        cal.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
         let day = Date(timeIntervalSince1970: 1_781_049_600 + 3_600)   // 2026-06-10 01:00 UTC
         let w = NightMetrics.window(forNightEnding: day, calendar: cal)
         XCTAssertEqual(w.start, 1_781_049_600 - 6 * 3_600)
@@ -75,9 +75,9 @@ final class NightMetricsTests: XCTestCase {
                        "day,sleep_minutes,resting_hr_bpm,hrv_rmssd_ms,hr_samples,rr_intervals\n2026-06-10,420,48,61.3,10,20\n")
     }
 
-    func testNextAlarmDateIsStrictlyFuture() {
+    func testNextAlarmDateIsStrictlyFuture() throws {
         var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(identifier: "UTC")!
+        cal.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
         let now = Date(timeIntervalSince1970: 1_781_049_600 + 8 * 3_600)   // 08:00
         let at7 = AppModel.nextSmartAlarmDate(minutes: 7 * 60, weekdays: [], from: now, calendar: cal)
         XCTAssertEqual(at7, Date(timeIntervalSince1970: 1_781_049_600 + 86_400 + 7 * 3_600), "07:00 has passed: tomorrow")

@@ -39,10 +39,10 @@ struct StreamDiagnostics: Equatable {
     func summary(seconds: Int) -> String? {
         guard !isEmpty else { return nil }
         var s = "Live stats \(seconds)s: hr40=\(liveByType[40] ?? 0) rr40=\(rr40) imu=\(imuDecoded) std2A37=\(std2A37)"
-        let types = liveByType.keys.sorted().map { "\($0):\(liveByType[$0]!)" }.joined(separator: " ")
+        let types = liveByType.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: " ")
         s += " live types " + (types.isEmpty ? "none" : types)
         if !rejected.isEmpty {
-            s += " · rejected history " + rejected.keys.sorted().map { "\($0):\(rejected[$0]!)" }.joined(separator: " ")
+            s += " · rejected history " + rejected.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: " ")
         }
         if rateLimitedSkips > 0 { s += " · rate-limited skips \(rateLimitedSkips)" }
         return s

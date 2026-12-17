@@ -87,6 +87,29 @@ and the more it must be covered by a `swift test` that needs no app, strap or Co
 - Everything here is under PolyForm Noncommercial 1.0.0 (inherited). Keep LICENSE, NOTICE and
   ATTRIBUTION.md intact.
 
+## Code rules (new and touched code)
+Adopted from *Clean Code* (2026-12-17). They apply to new files and to the lines a change touches.
+Files listed in UPSTREAM.md are exempt from cleanup the task doesn't need (it widens the diff against
+upstream); existing code is fixed gradually, never by a rewrite.
+1. **Name numbers with their unit.** A threshold, duration or range becomes a `static let` whose name
+   ends in its unit (`…Seconds`, `…Ms`, `…Bpm`), with a one-line why.
+2. **New logic in small, pure types.** New behaviour lives in its own small file that tests without
+   CoreBluetooth; a change to a big upstream file (`BLEManager`, `Backfiller`, `FrameRouter`) adds at
+   most a call and its wiring (about 20 lines).
+3. **Don't hide failures.** No `!`, `try!` or `as!`. Every `try?` logs or shows the error, or carries
+   a bypass comment saying why the failure doesn't matter.
+4. **New behaviour has a test** at the lowest layer that can hold it (package test if pure, FakeStrap
+   only when the transport is involved). Time-dependent code takes `now` and `calendar` as parameters;
+   tests never read the real clock or the network.
+5. **Comments say why** (field bug, protocol fact, cap), not what. Update a doc comment in the same
+   diff as its code. Write `upstream #N` for issues in ryanbr/noop. No commented-out code.
+
+Lint: `.swiftlint.yml` checks the noop-lite-only files it lists (add new files there); CI fails on
+errors, warnings are advisory. A finding may be bypassed only with a reason on the same comment:
+`// swiftlint:disable:next force_unwrapping - reason: <why>`; a bypass without `- reason:` is itself
+an error. Run locally on a Mac with `swiftlint lint`, or on Linux:
+`docker run --rm -v "$PWD":/w -w /w -v <dir with swiftlint_linux binary>:/sl -e LINUX_SOURCEKIT_LIB_PATH=/usr/lib swift:6.1-noble /sl/swiftlint lint`.
+
 ## Reference
 - Protocol docs: [docs/protocol/](docs/protocol/) (start with PROTOCOL.md, PROTOCOL_WHOOP5.md,
   PROTOCOL_ALARMS.md).

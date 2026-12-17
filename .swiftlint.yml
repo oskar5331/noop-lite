@@ -1,0 +1,64 @@
+# Clean Code lint (see AGENTS.md "Code rules"). Covers only code that is new in noop-lite.
+# Upstream-copied files (UPSTREAM.md) are deliberately not listed: cleanup there widens the diff
+# against upstream and breaks applying its fixes by hand. When you add a new file, list it here
+# (or put it in a directory that is listed). Warnings are advisory; errors fail CI.
+# Bypass a finding only with a reason on the same line, e.g.
+#   // swiftlint:disable:next force_unwrapping - reason: Calendar math on a fixed UTC calendar cannot fail
+# A disable comment without "- reason:" is itself an error (disable_without_reason).
+only_rules:
+  - function_body_length
+  - file_length
+  - type_body_length
+  - cyclomatic_complexity
+  - force_unwrapping
+  - force_try
+  - force_cast
+  - custom_rules
+
+included:
+  - App/Sources/UI
+  - App/Sources/Debug
+  - App/Sources/App/NoopLiteApp.swift
+  - App/Sources/App/StrapProbe.swift
+  - App/Sources/BLE/StrapTransport.swift
+  - App/Sources/BLE/StreamDiagnostics.swift
+  - App/Sources/Data/NightMetrics.swift
+  - App/Sources/Data/Repository.swift
+  - App/Sources/Data/LiveMetrics.swift
+  - App/Sources/Data/HRCoverage.swift
+  - AppTests/Support
+  - AppTests/FakeStrapTests.swift
+  - AppTests/NightMetricsTests.swift
+  - AppTests/RepositoryTests.swift
+  - AppTests/ContinuousSyncTests.swift
+  - AppTests/StreamDiagnosticsTests.swift
+  - Packages/DebugLog/Sources
+  - Packages/DebugLog/Tests
+
+function_body_length:
+  warning: 40
+  error: 80
+file_length:
+  warning: 400
+  error: 800
+type_body_length:
+  warning: 250
+  error: 400
+cyclomatic_complexity:
+  warning: 10
+  error: 20
+force_unwrapping: error
+force_try: error
+force_cast: error
+
+custom_rules:
+  unexplained_try_optional:
+    name: "Unexplained try?"
+    regex: 'try\?'
+    message: "Log or show the error, or bypass with '// swiftlint:disable:this unexplained_try_optional - reason: <why the failure doesn't matter>'."
+    severity: warning
+  disable_without_reason:
+    name: "Lint bypass without a reason"
+    regex: 'swiftlint:disable(:next|:this|:previous)?(?![^\n]*- reason: *\S)'
+    message: "Add '- reason: <why>' to the swiftlint:disable comment."
+    severity: error
