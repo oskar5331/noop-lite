@@ -65,7 +65,12 @@ jobs:
           xcodebuild -scheme NoopLite -configuration Debug \
             -destination "platform=iOS Simulator,name=$SIM" \
             NOOP_GIT_COMMIT="${GITHUB_SHA::7}" NOOP_BUILD_RUN="${GITHUB_RUN_NUMBER}" \
-            CODE_SIGNING_ALLOWED=NO test > test.log 2>&1 && rc=0 || rc=$?
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 300 \
+            CODE_SIGNING_ALLOWED=NO test 2>&1 | tee test.log \
+            | grep -E --line-buffered "Test Suite '.*' started|' failed \(|: error: |\*\* (BUILD|TEST)|Testing started|^SwiftCompile normal [^ ]* Compiling" \
+            && rc=${PIPESTATUS[0]} || rc=${PIPESTATUS[0]}
+          # Streamed above (not only at the end) so a hang shows where it stopped; per-test timeouts fail a stuck
+          # test by name instead of letting the job hit its 90-minute limit.
           tail -120 test.log
           echo "---- failing assertions and test cases (whole log) ----"
           grep -E ": error: |' failed \(" test.log | head -200 || true
