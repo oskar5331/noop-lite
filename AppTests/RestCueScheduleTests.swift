@@ -34,9 +34,9 @@ final class RestCueScheduleTests: XCTestCase {
         XCTAssertEqual(timer.nextCue(now: t0.addingTimeInterval(57.5)), RestCueSchedule.Cue(remainingSeconds: 3, pulses: 1))
         XCTAssertNil(timer.nextCue(now: t0.addingTimeInterval(57.6)))
         XCTAssertEqual(timer.nextCue(now: t0.addingTimeInterval(58)), RestCueSchedule.Cue(remainingSeconds: 2, pulses: 1))
-        // The next tick is after the end: the last cue still fires, once.
-        XCTAssertEqual(timer.nextCue(now: t0.addingTimeInterval(75)), RestCueSchedule.Cue(remainingSeconds: 1, pulses: 3))
-        XCTAssertNil(timer.nextCue(now: t0.addingTimeInterval(76)))
+        // The next tick lands just after the end (inside the late grace): the last cue still fires, once.
+        XCTAssertEqual(timer.nextCue(now: t0.addingTimeInterval(61)), RestCueSchedule.Cue(remainingSeconds: 1, pulses: 3))
+        XCTAssertNil(timer.nextCue(now: t0.addingTimeInterval(61.5)))
     }
 
     func testAVeryLateTickFiresNothing() {

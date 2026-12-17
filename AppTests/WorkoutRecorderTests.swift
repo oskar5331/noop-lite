@@ -163,7 +163,8 @@ final class WorkoutRecorderTests: XCTestCase {
         XCTAssertEqual(rig.recorder.restRemaining, 50)
         var changes = 0
         let sub = rig.recorder.$restRemaining.dropFirst().sink { _ in changes += 1 }
-        for step in 0..<3 { rig.recorder.tick(now: t0.addingTimeInterval(10.5 + Double(step) * 0.25), bpm: nil) }
+        // 49.5, 49.3, 49.1 s left: all round up to 50, so nothing new is published.
+        for step in 0..<3 { rig.recorder.tick(now: t0.addingTimeInterval(10.5 + Double(step) * 0.2), bpm: nil) }
         sub.cancel()
         XCTAssertEqual(changes, 0)
     }
