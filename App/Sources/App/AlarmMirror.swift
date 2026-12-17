@@ -31,16 +31,18 @@ enum AlarmMirrorPlan {
     }
 
     /// The ring of `alarm` that fired within the ring window, if no other alarm in `others` shares its minute
-    /// (then the backup is still wanted for that one).
+    /// (then the backup is still wanted for that one). One-offs count as on: the refresh at the fire already
+    /// switched them off (`retireFinishedAlarms`), though they did ring.
     static func justFired(_ alarm: StrapAlarm, others: [StrapAlarm], now: Date, calendar: Calendar) -> Date? {
         let windowStart = now.addingTimeInterval(-AlarmAftermath.ringingWindowSeconds)
-        guard let fire = AlarmPlanner.nextOccurrence(of: alarm, after: windowStart, calendar: calendar),
-              fire <= now else { return nil }
-        let shared = others.contains {
-            AlarmPlanner.nextOccurrence(of: $0, after: windowStart, calendar: calendar).map {
-                AlarmPlanner.sameMinute($0, fire)
-            } ?? false
+        func ring(of candidate: StrapAlarm) -> Date? {
+            var rang = candidate
+            if rang.isOneOff { rang.enabled = true }
+            let next = AlarmPlanner.nextOccurrence(of: rang, after: windowStart, calendar: calendar)
+            return next.flatMap { $0 <= now ? $0 : nil }
         }
+        guard let fire = ring(of: alarm) else { return nil }
+        let shared = others.contains { ring(of: $0).map { AlarmPlanner.sameMinute($0, fire) } ?? false }
         return shared ? nil : fire
     }
 
@@ -52,9 +54,9 @@ enum AlarmMirrorPlan {
         }
     }
 
-    /// `cancel`: existing backups no longer wanted whose strap alarm has not fired yet. Once it fired, only a
-    /// double-tap or Stop (`AlarmMirror.cancel(for:)`) cancels the backup: the slot leaves `LoadedAlarms` at the
-    /// first rewrite after the short post-fire guard, before the backup's minute is up.
+    /// `cancel`: existing backups no longer wanted whose strap alarm has not fired yet. Once it fired, the diff
+    /// leaves the backup alone (the slot leaves `LoadedAlarms` at the first rewrite after the short post-fire
+    /// guard, before the backup's minute is up); a double-tap, Stop, or removing that alarm cancels it instead.
     /// `keep`: existing backups still wanted, and fired ones still inside the ring window, so a late double-tap
     /// can still find and cancel them. `add`: wanted ones missing whose strap alarm has not fired yet (a
     /// backup cancelled by a double-tap stays gone while its 60 s window is still open).

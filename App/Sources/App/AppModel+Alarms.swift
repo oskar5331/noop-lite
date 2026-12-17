@@ -158,6 +158,7 @@ extension AppModel {
     /// the new schedule is dropped as a safety net.
     func updateAlarm(_ alarm: StrapAlarm, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) {
         guard let index = alarms.firstIndex(where: { $0.id == alarm.id }) else { return }
+        if alarms[index].minutes != alarm.minutes { cancelFiredBackup(of: alarm.id, now: now, calendar: calendar) }
         var edited = alarm
         edited.skippedOccurrence = AlarmSkip.standing(of: alarm, now: now, calendar: calendar)
         alarms[index] = edited
@@ -177,8 +178,8 @@ extension AppModel {
         alarmsEdited()
     }
 
-    /// Removing an alarm that just rang must also stop its pending phone backup: the refresh keeps fired backups
-    /// (only a double-tap or Stop cancels them), so it would otherwise ring for an alarm the user removed.
+    /// Removing or retiming an alarm that just rang must also stop its pending phone backup: the refresh keeps
+    /// fired backups, so it would otherwise ring for an alarm the user removed.
     private func cancelFiredBackup(of id: UUID, now: Date, calendar: Calendar) {
         guard let alarm = alarms.first(where: { $0.id == id }),
               let fire = AlarmMirrorPlan.justFired(alarm, others: alarms.filter { $0.id != id }, now: now,

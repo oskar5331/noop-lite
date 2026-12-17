@@ -69,6 +69,11 @@ final class AlarmMirrorTests: XCTestCase {
         // Another alarm rings in the same minute: its backup is still wanted.
         let twin = StrapAlarm(minutes: 420, weekdays: AlarmDays.all)
         XCTAssertNil(AlarmMirrorPlan.justFired(alarm, others: [twin], now: tenLater, calendar: cal))
+        // A one-off the fire's refresh already switched off still counts as having rung.
+        var oneOff = StrapAlarm(minutes: 420, weekdays: [])
+        oneOff.enabled = false
+        XCTAssertEqual(AlarmMirrorPlan.justFired(oneOff, others: [], now: tenLater, calendar: cal), ringAt)
+        XCTAssertNil(AlarmMirrorPlan.justFired(alarm, others: [oneOff], now: tenLater, calendar: cal))
         // Long after the ring, or before it: nothing to cancel.
         XCTAssertNil(AlarmMirrorPlan.justFired(alarm, others: [], now: ringAt.addingTimeInterval(600), calendar: cal))
         XCTAssertNil(AlarmMirrorPlan.justFired(alarm, others: [], now: ringAt.addingTimeInterval(-10), calendar: cal))
