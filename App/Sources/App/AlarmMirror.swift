@@ -30,8 +30,11 @@ enum AlarmMirrorPlan {
             .map { (fireAt: $0.fireAt, title: title(for: $0, labels: labels)) }
     }
 
-    /// `cancel`: existing backups no longer wanted that have not rung yet (a ringing one is left alone).
-    /// `keep`: existing backups still wanted. `add`: wanted ones missing whose strap alarm has not fired yet (a
+    /// `cancel`: existing backups no longer wanted whose strap alarm has not fired yet. Once it fired, only a
+    /// double-tap or Stop (`AlarmMirror.cancel(for:)`) cancels the backup: the slot leaves `LoadedAlarms` at the
+    /// first rewrite after the short post-fire guard, before the backup's minute is up.
+    /// `keep`: existing backups still wanted, and fired ones still inside the ring window, so a late double-tap
+    /// can still find and cancel them. `add`: wanted ones missing whose strap alarm has not fired yet (a
     /// backup cancelled by a double-tap stays gone while its 60 s window is still open).
     static func diff(desired: [(fireAt: Date, title: String)], existing: [MirrorAlarm], now: Date)
         -> (cancel: [MirrorAlarm], keep: [MirrorAlarm], add: [(fireAt: Date, title: String)]) {
@@ -41,8 +44,10 @@ enum AlarmMirrorPlan {
             if let index = missing.firstIndex(where: { $0.fireAt == alarm.occurrenceFireAt && $0.title == alarm.title }) {
                 missing.remove(at: index)
                 keep.append(alarm)
-            } else if alarm.ringsAt > now {
+            } else if alarm.occurrenceFireAt > now {
                 cancel.append(alarm)
+            } else if alarm.occurrenceFireAt.addingTimeInterval(AlarmAftermath.ringingWindowSeconds) > now {
+                keep.append(alarm)
             }
         }
         return (cancel, keep, missing.filter { $0.fireAt > now })

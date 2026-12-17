@@ -81,11 +81,15 @@ enum AlarmAftermath {
         return live.count == loaded.slots.count ? loaded : LoadedAlarms(slots: live, writtenAt: loaded.writtenAt)
     }
 
+    /// How long a fired alarm counts as ringing: past the phone backup (60 s after the strap) so a late
+    /// double-tap or Stop still cancels it, and under the +90 s wake (`afterFireRefreshSeconds`) that ends it.
+    static let ringingWindowSeconds: TimeInterval = 85
+
     /// The ring state after time passes: event 57 is not reliable live and a double-tap may never come, so a
-    /// ringing alarm ends by itself once its guard window is over (the +90 s wake timer calls this).
+    /// ringing alarm ends by itself once its ring window is over (the +90 s wake timer calls this).
     static func ringing(_ ringing: AlarmOccurrence?, now: Date) -> AlarmOccurrence? {
         guard let ringing else { return nil }
-        let end = ringing.fireAt.addingTimeInterval(AlarmPlanner.rewriteGuardAfterSeconds)
+        let end = ringing.fireAt.addingTimeInterval(ringingWindowSeconds)
         return now > end ? nil : ringing
     }
 }

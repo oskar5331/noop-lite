@@ -178,20 +178,19 @@ public enum AlarmPlanner {
 
     public static func alarmsNotSet(alarms: [StrapAlarm], loaded: LoadedAlarms?, now: Date,
                                     calendar: Calendar) -> Bool {
-        let planned = occurrences(of: alarms, after: now, limit: AlarmPayload.alarmIdRange.count, calendar: calendar)
-        if let next = planned.first, !(loaded?.contains(fireAt: next.fireAt) ?? false) { return true }
-        return heldStaleRing(planned: planned, loaded: loaded, now: now)
+        // Every wanted ring in the lookahead, not just the six planned: a ring pushed past the plan is still wanted.
+        let wanted = occurrences(of: alarms, after: now, limit: .max, calendar: calendar)
+        if let next = wanted.first, !(loaded?.contains(fireAt: next.fireAt) ?? false) { return true }
+        return heldStaleRing(wanted: wanted, loaded: loaded, now: now)
     }
 
     /// A ring the strap still holds that the list no longer wants (skipped, switched off or deleted while away)
-    /// buzzes anyway. Only held rings up to the last planned one count: a new earlier alarm pushes later rings out.
-    private static func heldStaleRing(planned: [AlarmOccurrence], loaded: LoadedAlarms?, now: Date) -> Bool {
-        let plannedMinutes = Set(planned.map { minuteKey($0.fireAt) })
-        let horizon = planned.count < AlarmPayload.alarmIdRange.count ? nil : planned.last?.fireAt
+    /// buzzes anyway.
+    private static func heldStaleRing(wanted: [AlarmOccurrence], loaded: LoadedAlarms?, now: Date) -> Bool {
+        let wantedMinutes = Set(wanted.map { minuteKey($0.fireAt) })
         return (loaded?.slots ?? []).contains { slot in
             let fire = slot.occurrence.fireAt
-            let inPlanWindow = horizon.map { fire <= $0 } ?? true
-            return fire > now && inPlanWindow && !plannedMinutes.contains(minuteKey(fire))
+            return fire > now && !wantedMinutes.contains(minuteKey(fire))
         }
     }
 

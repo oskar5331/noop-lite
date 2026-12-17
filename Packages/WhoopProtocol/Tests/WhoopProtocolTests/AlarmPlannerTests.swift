@@ -153,6 +153,14 @@ final class AlarmPlannerTests: XCTestCase {
         let extra = alarm(2, minutes: 480, weekdays: [3])
         XCTAssertFalse(AlarmPlanner.alarmsNotSet(alarms: [daily, extra], loaded: held, now: monday8,
                                                  calendar: calendar))
+        // Deleted offline: a held Sunday 21:00 ring no alarm wants any more still buzzes, so the card shows.
+        let weekly = alarm(3, minutes: 21 * 60, weekdays: [1])
+        let sunday = PlannedSlot(slotId: 6, occurrence: AlarmOccurrence(fireAt: date(2027, 3, 7, 21, 0),
+                                                                        alarmIds: [weekly.id], crescendo: false))
+        let heldWeekly = LoadedAlarms(slots: Array(held.slots.prefix(5)) + [sunday], writtenAt: monday8)
+        XCTAssertFalse(AlarmPlanner.alarmsNotSet(alarms: [daily, weekly], loaded: heldWeekly, now: monday8,
+                                                 calendar: calendar))
+        XCTAssertTrue(AlarmPlanner.alarmsNotSet(alarms: [daily], loaded: heldWeekly, now: monday8, calendar: calendar))
     }
 
     func testReminderThreeHoursBeforeLastLoaded() {

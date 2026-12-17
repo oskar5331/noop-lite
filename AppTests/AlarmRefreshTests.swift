@@ -100,9 +100,9 @@ final class AlarmRefreshTests: XCTestCase {
         XCTAssertNil(AlarmAftermath.droppingSpent(nil, now: now))
     }
 
-    func testRingingClearsOnceTheGuardWindowIsOver() {
+    func testRingingClearsOnceTheRingWindowIsOver() {
         let occurrence = AlarmOccurrence(fireAt: now, alarmIds: [id], crescendo: false)
-        let end = AlarmPlanner.rewriteGuardAfterSeconds
+        let end = AlarmAftermath.ringingWindowSeconds
         XCTAssertEqual(AlarmAftermath.ringing(occurrence, now: now.addingTimeInterval(end)), occurrence)
         XCTAssertNil(AlarmAftermath.ringing(occurrence, now: now.addingTimeInterval(end + 1)))
         XCTAssertNil(AlarmAftermath.ringing(nil, now: now))

@@ -8,6 +8,8 @@ struct AlarmConfirmSheet: View {
     let title: String
     let actionTitle: String
     let onConfirm: () -> Void
+    /// Measured, so large text sizes grow the sheet instead of clipping Cancel.
+    @State private var height = ComponentMetrics.confirmSheetHeight
 
     var body: some View {
         VStack(spacing: ThemeSpace.s2) {
@@ -28,8 +30,13 @@ struct AlarmConfirmSheet: View {
         }
         .padding(.horizontal, ThemeSpace.s2)
         .padding(.bottom, ThemeSpace.s2)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(GeometryReader { proxy in
+            Color.clear.preference(key: ConfirmHeightKey.self, value: proxy.size.height)
+        })
+        .onPreferenceChange(ConfirmHeightKey.self) { if $0 > 0 { height = $0 } }
         .frame(maxHeight: .infinity, alignment: .bottom)
-        .presentationDetents([.height(ComponentMetrics.confirmSheetHeight)])
+        .presentationDetents([.height(height)])
         .presentationDragIndicator(.hidden)
         .presentationBackground(.clear)
     }
@@ -46,4 +53,9 @@ struct AlarmConfirmSheet: View {
         }
         .buttonStyle(.plain)
     }
+}
+
+private struct ConfirmHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }

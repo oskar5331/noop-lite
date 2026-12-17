@@ -41,8 +41,8 @@ final class EffectExplorerTests: XCTestCase {
         ble.playCustomHaptic(row, plays: 5)
 
         let frame = try XCTUnwrap(strap.written.first)
-        // Repeating rows get the 10 ms loop lead-in (129) so the chip plays every round in full.
-        let expected: [UInt8] = [0x01, 129, 47, 152, 14, 0, 0, 0, 0, 0x00, 0x00, 0x04]
+        // Repeating rows get the 10 ms lead-in (129) and the 300 ms gap between rounds (158).
+        let expected: [UInt8] = [0x01, 129, 47, 152, 14, 158, 0, 0, 0, 0x00, 0x00, 0x04]
         XCTAssertEqual(Array(frame[Self.payloadStart..<(Self.payloadStart + expected.count)]), expected)
     }
 
@@ -55,7 +55,7 @@ final class EffectExplorerTests: XCTestCase {
         ble.armStrapAlarmSlot(step.slotId, at: step.fireAt, pattern: step.pattern, label: step.label)
 
         let set = try XCTUnwrap(zip(strap.commandNames, strap.written).first { $0.0.contains("SET_ALARM") }).1
-        XCTAssertEqual(Array(set[(Self.payloadStart + 8)..<(Self.payloadStart + 12)]), [129, 47, 152, 14])
+        XCTAssertEqual(Array(set[(Self.payloadStart + 8)..<(Self.payloadStart + 13)]), [129, 47, 152, 14, 158])
         XCTAssertEqual(set[Self.payloadStart + 18], 7)
         XCTAssertEqual(set[Self.payloadStart + 19], 30)
     }
