@@ -190,6 +190,38 @@ enum AlarmSwipe {
     }
 }
 
+/// Rules for the one skipped ring a repeating alarm can hold.
+enum AlarmSkip {
+    /// The skip if it is still one of the alarm's upcoming rings (within the planner's lookahead), else nil.
+    /// A skip names one instant, so after a retime it may point at a time the new schedule never rings; keeping
+    /// it would hide nothing and show a pill for a ring that does not exist. Switched-off alarms are judged as if
+    /// on, since saving switches them on.
+    static func standing(of alarm: StrapAlarm, now: Date, calendar: Calendar) -> Date? {
+        guard !alarm.isOneOff, let skipped = alarm.skippedOccurrence, skipped > now else { return nil }
+        var open = alarm
+        open.enabled = true
+        open.skippedOccurrence = nil
+        let rings = AlarmPlanner.occurrences(of: [open], after: now, limit: AlarmPlanner.lookaheadDays + 2,
+                                             calendar: calendar)
+        let skippedMinute = Int((skipped.timeIntervalSince1970 / secondsPerMinute).rounded(.down))
+        let isRing = rings.contains {
+            Int(($0.fireAt.timeIntervalSince1970 / secondsPerMinute).rounded(.down)) == skippedMinute
+        }
+        return isRing ? skipped : nil
+    }
+
+    /// Skips the alarm's next ring in place. False for a one-off, an alarm that already holds a skip still ahead,
+    /// or one with no ring to skip.
+    static func skipNext(_ alarm: inout StrapAlarm, now: Date, calendar: Calendar) -> Bool {
+        guard !alarm.isOneOff, AlarmSwipe.skippedRing(of: alarm, now: now) == nil,
+              let next = AlarmPlanner.nextOccurrence(of: alarm, after: now, calendar: calendar) else { return false }
+        alarm.skippedOccurrence = next
+        return true
+    }
+
+    private static let secondsPerMinute: TimeInterval = 60
+}
+
 /// The undo toast: its text and what to put back. Only the alarms the action touched are restored, so edits
 /// made meanwhile to other alarms survive the undo.
 struct AlarmToastContent: Equatable, Identifiable {
@@ -308,9 +340,11 @@ struct AlarmDraft: Equatable {
         originalWeekdays = alarm?.weekdays
     }
 
-    /// The held skip names one instant, so it only stands while the time and days are the original ones.
-    private var validHeldSkip: Date? {
-        minutes == originalMinutes && weekdays == originalWeekdays ? heldSkip : nil
+    /// The held skip names one instant, so it only stands while the time and days are the original ones and
+    /// the instant is still ahead.
+    private func validHeldSkip(now: Date) -> Date? {
+        guard minutes == originalMinutes, weekdays == originalWeekdays, let heldSkip, heldSkip > now else { return nil }
+        return heldSkip
     }
 
     var isOneOff: Bool { weekdays.isEmpty }
@@ -324,29 +358,23 @@ struct AlarmDraft: Equatable {
     /// The ring the Skip switch refers to: the held skip while time and days are unchanged, else the next ring
     /// of this draft.
     func skipTarget(now: Date, calendar: Calendar) -> Date? {
-        if let held = validHeldSkip { return held }
-        return AlarmPlanner.nextOccurrence(of: alarm(now: now, calendar: calendar, skip: false), after: now,
-                                           calendar: calendar)
+        if let held = validHeldSkip(now: now) { return held }
+        return AlarmPlanner.nextOccurrence(of: build(enabled: true, skip: nil), after: now, calendar: calendar)
     }
 
     func alarm(now: Date, calendar: Calendar) -> StrapAlarm {
-        alarm(now: now, calendar: calendar, skip: skipNext && !isOneOff)
+        build(enabled: enabled, skip: skipNext && !isOneOff ? skipTarget(now: now, calendar: calendar) : nil)
     }
 
-    /// What Save stores: like iOS Clock, saving switches the alarm on.
+    /// What Save stores: like iOS Clock, saving switches the alarm on. The skip is computed for the switched-on
+    /// alarm, because a switched-off one has no rings to skip.
     func savedAlarm(now: Date, calendar: Calendar) -> StrapAlarm {
-        var saved = alarm(now: now, calendar: calendar)
-        saved.enabled = true
-        return saved
+        build(enabled: true, skip: skipNext && !isOneOff ? skipTarget(now: now, calendar: calendar) : nil)
     }
 
-    private func alarm(now: Date, calendar: Calendar, skip: Bool) -> StrapAlarm {
-        var alarm = StrapAlarm(id: id, minutes: minutes, weekdays: weekdays,
-                               label: label.trimmingCharacters(in: .whitespaces), enabled: enabled,
-                               skippedOccurrence: nil, crescendo: crescendo)
-        guard skip else { return alarm }
-        alarm.skippedOccurrence = validHeldSkip ?? AlarmPlanner.nextOccurrence(of: alarm, after: now, calendar: calendar)
-        return alarm
+    private func build(enabled: Bool, skip: Date?) -> StrapAlarm {
+        StrapAlarm(id: id, minutes: minutes, weekdays: weekdays, label: label.trimmingCharacters(in: .whitespaces),
+                   enabled: enabled, skippedOccurrence: skip, crescendo: crescendo)
     }
 
     // MARK: Wheel conversion

@@ -78,7 +78,11 @@ struct AlarmRingingPresentation: ViewModifier {
     @EnvironmentObject private var model: AppModel
     let sheetOpen: Bool
     let closeSheets: () -> Void
+    /// True while the workout recording cover is up (the ring closes it).
+    let recordingOpen: Bool
+    let reopenRecording: () -> Void
     @State private var showCover = false
+    @State private var closedRecording = false
     private let calendar = Calendar.autoupdatingCurrent
 
     func body(content: Content) -> some View {
@@ -87,7 +91,7 @@ struct AlarmRingingPresentation: ViewModifier {
                 AlarmRingingView(label: label, time: time, onStop: { model.stopRinging() }).themed()
             }
             .onChange(of: model.ringing != nil, initial: true) { _, ringing in
-                if ringing { present() } else { showCover = false }
+                if ringing { present() } else { ringEnded() }
             }
     }
 
@@ -100,7 +104,24 @@ struct AlarmRingingPresentation: ViewModifier {
         model.ringing.map { AlarmListText.ringingTime(fire: $0.fireAt, calendar: calendar) } ?? ""
     }
 
+    /// The ring closed the workout recording; a workout still running gets its screen back.
+    private func ringEnded() {
+        showCover = false
+        guard closedRecording else { return }
+        closedRecording = false
+        guard model.workout.active != nil else { return }
+        Task { @MainActor in
+            do {
+                try await Task.sleep(nanoseconds: UInt64(ComponentMetrics.sheetDismissSeconds * 1_000_000_000))
+                reopenRecording()
+            } catch {
+                // Cancelled with the view; nothing to reopen.
+            }
+        }
+    }
+
     private func present() {
+        closedRecording = closedRecording || recordingOpen
         guard sheetOpen else { showCover = true; return }
         closeSheets()
         Task { @MainActor in

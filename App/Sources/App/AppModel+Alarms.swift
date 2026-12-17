@@ -153,15 +153,12 @@ extension AppModel {
         alarmsEdited()
     }
 
-    func updateAlarm(_ alarm: StrapAlarm) {
+    /// Stores the edited alarm as given (the edit sheet retargets the skip itself); a skip that is not a ring of
+    /// the new schedule is dropped as a safety net.
+    func updateAlarm(_ alarm: StrapAlarm, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) {
         guard let index = alarms.firstIndex(where: { $0.id == alarm.id }) else { return }
         var edited = alarm
-        // A skip names one instant; once the time or days change the old one means nothing. The edit sheet
-        // retargets the skip itself, so only an unchanged (stale) skip date is dropped.
-        let retimed = alarms[index].minutes != alarm.minutes || alarms[index].weekdays != alarm.weekdays
-        if retimed && alarm.skippedOccurrence == alarms[index].skippedOccurrence {
-            edited.skippedOccurrence = nil
-        }
+        edited.skippedOccurrence = AlarmSkip.standing(of: alarm, now: now, calendar: calendar)
         alarms[index] = edited
         alarmsEdited()
     }
@@ -177,18 +174,22 @@ extension AppModel {
         alarmsEdited()
     }
 
-    /// Skips the next ring of a repeating alarm; one skip at a time. An existing skip is kept unless
-    /// `replacingSkip` (the hero's Skip moves the skip to the ring it shows). Returns whether anything changed.
+    /// Skips the next ring of a repeating alarm; one skip at a time. Returns whether anything changed.
     @discardableResult
-    func skipNext(id: UUID, replacingSkip: Bool = false, now: Date = Date(),
-                  calendar: Calendar = .autoupdatingCurrent) -> Bool {
-        guard let index = alarms.firstIndex(where: { $0.id == id }), !alarms[index].isOneOff,
-              replacingSkip || alarms[index].skippedOccurrence == nil,
-              let next = AlarmPlanner.nextOccurrence(of: alarms[index], after: now, calendar: calendar),
-              alarms[index].skippedOccurrence != next else { return false }
-        alarms[index].skippedOccurrence = next
-        alarmsEdited()
-        return true
+    func skipNext(id: UUID, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) -> Bool {
+        editAlarms(ids: [id]) { AlarmSkip.skipNext(&$0, now: now, calendar: calendar) }
+    }
+
+    /// Applies `transform` to each listed alarm and writes the list once. `transform` returns whether it changed
+    /// the alarm; the result says whether any did.
+    @discardableResult
+    func editAlarms(ids: [UUID], _ transform: (inout StrapAlarm) -> Bool) -> Bool {
+        var changed = false
+        for index in alarms.indices where ids.contains(alarms[index].id) {
+            if transform(&alarms[index]) { changed = true }
+        }
+        if changed { alarmsEdited() }
+        return changed
     }
 
     func undoSkip(id: UUID) {

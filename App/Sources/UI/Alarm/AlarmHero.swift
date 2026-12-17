@@ -6,6 +6,8 @@ struct AlarmHeroContent: Equatable {
     let day: String
     let countdown: String
     let isOneOff: Bool
+    /// False while a member already holds a skip that is still ahead.
+    let canSkip: Bool
 }
 
 /// "Next alarm", the big time with Skip (Power for a one-off) and Edit beside it, then the day and countdown.
@@ -45,6 +47,8 @@ struct AlarmHero: View {
                 VStack(spacing: ThemeSpace.s3) {
                     IconButton(systemImage: content.isOneOff ? "power" : "forward.end",
                                label: content.isOneOff ? "Turn off" : "Skip next", action: onSkip)
+                        .disabled(!content.canSkip)
+                        .opacity(content.canSkip ? 1 : ComponentMetrics.disabledOpacity)
                     IconButton(systemImage: "pencil", label: "Edit alarm", action: onEdit)
                 }
             }

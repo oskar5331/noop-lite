@@ -62,7 +62,9 @@ private struct Pages: View {
             sheetOpen: showSettings || showLive || showSetup || showRecording || alarmEditorOpen,
             closeSheets: {
                 showSettings = false; showLive = false; showSetup = false; showRecording = false
-            }))
+            },
+            recordingOpen: showRecording,
+            reopenRecording: { showRecording = model.workout.active != nil }))
     }
 
     /// Now's REC button. Off then on the next run loop, so a flag left true by a presentation that

@@ -101,7 +101,9 @@ struct AlarmView: View {
         return AlarmHeroContent(time: AlarmListText.ringingTime(fire: next.fireAt, calendar: calendar),
                                 day: AlarmListText.dayWord(of: next.fireAt, now: now, calendar: calendar),
                                 countdown: AlarmListText.heroCountdown(fire: next.fireAt, now: now),
-                                isOneOff: members.allSatisfy(\.isOneOff))
+                                isOneOff: members.allSatisfy(\.isOneOff),
+                                // One skip at a time: a held skip is changed with the row's Undo skip swipe.
+                                canSkip: !members.contains { AlarmSwipe.skippedRing(of: $0, now: now) != nil })
     }
 
     /// The alarms that ring together in an occurrence, in a stable order (label, then id).
@@ -195,25 +197,25 @@ struct AlarmView: View {
     private func perform(_ item: AlarmConfirm, now: Date) {
         let members = item.alarmIds.compactMap { id in model.alarms.first { $0.id == id } }
         guard let lead = representative(of: item) else { return }
-        let previous = members
         switch item {
         case .skip:
             let fire = AlarmPlanner.nextOccurrence(of: lead, after: now, calendar: calendar)
-            var changed = false
-            for alarm in members {
+            let changed = model.editAlarms(ids: item.alarmIds) { alarm in
                 if alarm.isOneOff {
-                    model.setEnabled(id: alarm.id, false)
-                    changed = true
-                } else if model.skipNext(id: alarm.id, replacingSkip: true, now: now, calendar: calendar) {
-                    changed = true
+                    alarm.enabled = false
+                    return true
                 }
+                return AlarmSkip.skipNext(&alarm, now: now, calendar: calendar)
             }
             guard changed, let fire else { return }
             show(AlarmListText.skippedToast(minutes: lead.minutes, fire: fire, now: now, calendar: calendar),
-                 previous: previous)
+                 previous: members)
         case .turnOff:
-            for alarm in members { model.setEnabled(id: alarm.id, false) }
-            show(AlarmListText.turnedOffToast(minutes: lead.minutes), previous: previous)
+            model.editAlarms(ids: item.alarmIds) { alarm in
+                alarm.enabled = false
+                return true
+            }
+            show(AlarmListText.turnedOffToast(minutes: lead.minutes), previous: members)
         }
     }
 

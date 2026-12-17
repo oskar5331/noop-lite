@@ -201,6 +201,45 @@ final class AlarmListLogicTests: XCTestCase {
         XCTAssertEqual(draft.skipTarget(now: now, calendar: utc), held)
     }
 
+    func testDraftSkipOnSwitchedOffAlarmSurvivesSave() {
+        var draft = AlarmDraft(StrapAlarm(minutes: 405, weekdays: AlarmDays.all, enabled: false))
+        XCTAssertEqual(draft.skipTarget(now: now, calendar: utc), date(2026, 12, 19, 6, 45))
+        draft.skipNext = true
+        let saved = draft.savedAlarm(now: now, calendar: utc)
+        XCTAssertTrue(saved.enabled)
+        XCTAssertEqual(saved.skippedOccurrence, date(2026, 12, 19, 6, 45))
+    }
+
+    func testDraftPastHeldSkipIsIgnored() {
+        let past = date(2026, 12, 17, 6, 45)
+        let draft = AlarmDraft(StrapAlarm(minutes: 405, weekdays: AlarmDays.all, skippedOccurrence: past))
+        XCTAssertEqual(draft.skipTarget(now: now, calendar: utc), date(2026, 12, 19, 6, 45))
+    }
+
+    func testStandingSkipKeepsRingOfNewScheduleAndDropsOthers() {
+        let thursday = date(2026, 12, 24, 6, 45)
+        var alarm = StrapAlarm(minutes: 405, weekdays: [2, 3, 4, 5, 6], skippedOccurrence: thursday)
+        alarm.weekdays.insert(1)
+        XCTAssertEqual(AlarmSkip.standing(of: alarm, now: now, calendar: utc), thursday)
+        // Moved to another time of day: the held instant is no ring any more.
+        alarm.minutes = 450
+        XCTAssertNil(AlarmSkip.standing(of: alarm, now: now, calendar: utc))
+        // Beyond the lookahead, in the past, or a one-off.
+        alarm.minutes = 405
+        alarm.skippedOccurrence = date(2027, 2, 1, 6, 45)
+        XCTAssertNil(AlarmSkip.standing(of: alarm, now: now, calendar: utc))
+        alarm.skippedOccurrence = date(2026, 12, 17, 6, 45)
+        XCTAssertNil(AlarmSkip.standing(of: alarm, now: now, calendar: utc))
+        XCTAssertNil(AlarmSkip.standing(of: StrapAlarm(minutes: 405, skippedOccurrence: thursday), now: now, calendar: utc))
+    }
+
+    func testSkipNextRefusesWhileASkipIsAhead() {
+        var alarm = StrapAlarm(minutes: 405, weekdays: AlarmDays.all)
+        XCTAssertTrue(AlarmSkip.skipNext(&alarm, now: now, calendar: utc))
+        XCTAssertEqual(alarm.skippedOccurrence, date(2026, 12, 19, 6, 45))
+        XCTAssertFalse(AlarmSkip.skipNext(&alarm, now: now, calendar: utc))
+    }
+
     func testDraftOneOffIgnoresSkip() {
         var draft = AlarmDraft(nil)
         draft.skipNext = true
