@@ -13,6 +13,8 @@ final class Repository: ObservableObject {
     @Published private(set) var nights: [NightSummary] = []
     @Published private(set) var isLoading = false
     @Published private(set) var lastError: String?
+    /// Heart-rate coverage since local midnight (continuous sync status in Settings).
+    @Published private(set) var todayCoverage: HRCoverage.Summary?
 
     private(set) var store: WhoopStore?
     var deviceId: String
@@ -48,6 +50,17 @@ final class Repository: ObservableObject {
             }
         }
         nights = out
+        await refreshCoverage(now: now, calendar: calendar)
+    }
+
+    /// Recompute today's heart-rate coverage (midnight → now).
+    func refreshCoverage(now: Date = Date(), calendar: Calendar = .current) async {
+        guard let store else { return }
+        let from = Int(calendar.startOfDay(for: now).timeIntervalSince1970)
+        let to = Int(now.timeIntervalSince1970)
+        guard let hr = try? await store.hrSamples(deviceId: deviceId, from: from, to: to - 1,
+                                                  limit: Self.perNightLimit) else { return }
+        todayCoverage = HRCoverage.summarize(timestamps: hr.map(\.ts), from: from, to: to)
     }
 
     static func dayKey(_ d: Date, calendar: Calendar = .current) -> String {
