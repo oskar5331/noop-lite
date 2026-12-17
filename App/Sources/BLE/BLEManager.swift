@@ -4245,7 +4245,7 @@ public final class BLEManager: NSObject, ObservableObject {
         seq = seq &+ 1
         writeFrame(puffinCommandFrame(cmd: MaverickHaptics.runHapticPatternCommand, seq: seq,
                                       payload: MaverickHaptics.customBuzz(steps: steps, plays: plays)), .withResponse)
-        log("Probe: effect play \(HapticStepEncoder.describe(steps)) x\(MaverickHaptics.clampedPlays(plays))")
+        log("Probe: effect play \(HapticStepEncoder.describe(MaverickHaptics.playedSteps(steps, plays: plays))) x\(MaverickHaptics.clampedPlays(plays))")
     }
 
     /// noop-lite Strap test: the production Restart (REBOOT_STRAP 29, empty body, acked), as upstream's

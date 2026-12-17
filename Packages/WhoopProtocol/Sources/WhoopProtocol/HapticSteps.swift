@@ -71,6 +71,26 @@ public enum HapticStepEncoder {
         return text.isEmpty ? "(empty)" : text
     }
 
+    /// Pause put in front of a repeating row. Field test 2026-12-17 (fw 50.43.2.0): on repeats the motor chip
+    /// swallowed the row's first step (x3 of "1, 300 ms, 1, 300 ms, 1, 47" ran 3.4 s, not 4.3 s, and felt like
+    /// "1, 47"); with a leading pause every round played in full.
+    public static let loopLeadInMs = minPauseMs
+
+    /// `steps` with the loop lead-in pause in front, unless the row already starts with a pause or has no free
+    /// slot (then it is written as is and the first step may be lost on repeats).
+    /// Decided on the steps that will actually encode (an out-of-range effect is dropped by `bytes(for:)`).
+    public static func loopSafe(_ steps: [HapticStep]) -> [HapticStep] {
+        let used = Array(steps.prefix(slotCount).filter(encodes))
+        guard let first = used.first, used.count < slotCount else { return used }
+        if case .pause = first { return used }
+        return [.pause(ms: loopLeadInMs)] + used
+    }
+
+    private static func encodes(_ step: HapticStep) -> Bool {
+        guard case .effect(let value) = step else { return true }
+        return effectRange.contains(value) && value != excludedLongBuzzEffect
+    }
+
     /// True when `steps` would send nothing (every byte empty), so the UI can disable Play / Arm.
     public static func isEmpty(_ steps: [HapticStep]) -> Bool {
         bytes(for: steps).allSatisfy { $0 == emptyByte }
@@ -85,8 +105,14 @@ extension MaverickHaptics {
     /// overallLoop = plays - 1, with plays clamped to 1...`customBuzzMaxPlays`, so out-of-range input never
     /// reaches the wire (overallLoop 7 wedged the motor on a 5.0 until reboot, 2026-12-16).
     public static func customBuzz(steps: [HapticStep], plays: Int = 1) -> [UInt8] {
-        [customBuzzRevision] + HapticStepEncoder.bytes(for: steps) + noLoopControl
+        [customBuzzRevision] + HapticStepEncoder.bytes(for: playedSteps(steps, plays: plays)) + noLoopControl
             + [noRepeatsOverallLoop + UInt8(clampedPlays(plays) - 1)]
+    }
+
+    /// The steps actually written: a repeating row gets the loop lead-in (see `HapticStepEncoder.loopSafe`).
+    /// The app logs these so the log matches the wire.
+    public static func playedSteps(_ steps: [HapticStep], plays: Int) -> [HapticStep] {
+        clampedPlays(plays) > 1 ? HapticStepEncoder.loopSafe(steps) : steps
     }
 
     /// `plays` clamped to 1...`customBuzzMaxPlays`; the app logs this so the log matches the wire.
@@ -112,8 +138,10 @@ extension AlarmHapticPattern {
     public static let alarmLoopRepeats: UInt8 = AlarmPayload.alarmMaxRepeats
 
     /// A custom row as an alarm pattern: no crescendo; plays once, or loops the proven 30 s when `loops`.
+    /// A looping row gets the loop lead-in (see `HapticStepEncoder.loopSafe`).
     public static func custom(steps: [HapticStep], loops: Bool = false) -> AlarmHapticPattern {
-        AlarmHapticPattern(name: "custom \(HapticStepEncoder.describe(steps))",
-                           effects: HapticStepEncoder.bytes(for: steps), repeats: loops ? alarmLoopRepeats : 0)
+        let written = loops ? HapticStepEncoder.loopSafe(steps) : steps
+        return AlarmHapticPattern(name: "custom \(HapticStepEncoder.describe(written))",
+                                  effects: HapticStepEncoder.bytes(for: written), repeats: loops ? alarmLoopRepeats : 0)
     }
 }
