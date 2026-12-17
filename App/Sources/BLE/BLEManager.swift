@@ -3866,6 +3866,21 @@ public final class BLEManager: NSObject, ObservableObject {
         send(.getAlarmTime, payload: [0x01])
     }
 
+    /// Strap-test probe: arm one 5/MG alarm slot (`id` 1...6) with a chosen haptic pattern. Other
+    /// families have no slots, so this logs and returns. The payload encoder owns every cap.
+    func armStrapAlarmSlot(_ id: UInt8, at date: Date, pattern: AlarmHapticPattern, label: String) {
+        guard selectedModel.deviceFamily == .whoop5 else {
+            log("Alarm slot \(id): not armed, slots are 5/MG only")
+            return
+        }
+        let wakeMs = Int64((date.timeIntervalSince1970 * 1000).rounded())
+        send(.setAlarmTime, payload: AlarmPayload.setAlarmRev4(wakeEpochMs: wakeMs, alarmId: id, pattern: pattern))
+        let when = BLEManager.logTimeFormatter.string(from: date)
+        log(commandChannelReady
+            ? "Alarm slot \(id): armed \(pattern.name) for \(when) (\(label))"
+            : "Alarm slot \(id): NOT sent, strap not connected (\(pattern.name) for \(when), \(label))")
+    }
+
     /// #34: persist the last alarm arm for the debug export's Alarm block (sent epoch + when + whether the
     /// strap was connected when we sent it), so a "didn't buzz" report shows sent-vs-strap-reports at a glance.
     private func recordAlarmArm(sentEpoch: Int) {
