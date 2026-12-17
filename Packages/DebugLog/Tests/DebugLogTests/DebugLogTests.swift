@@ -2,21 +2,21 @@ import XCTest
 @testable import DebugLog
 
 final class LogLineTests: XCTestCase {
-    func testFormatCarriesMillisecondsOffsetAndChannel() {
-        let tz = TimeZone(secondsFromGMT: 2 * 3600)!
+    func testFormatCarriesMillisecondsOffsetAndChannel() throws {
+        let tz = try XCTUnwrap(TimeZone(secondsFromGMT: 2 * 3600))
         let d = Date(timeIntervalSince1970: 1_797_454_245.123)   // 2026-12-16T21:04:05.123+02:00 (approx)
         let line = LogLine.format(wall: d, timeZone: tz, monotonic: 812.4567, channel: .bleRx, text: "a\nb")
         XCTAssertTrue(line.hasSuffix(" +812.457 BLE-RX a\\nb"), line)
         XCTAssertTrue(line.contains(".123+02:00"), line)
     }
 
-    func testIsoStampAcrossDstUsesTheOffsetOfThatInstant() {
-        let tz = TimeZone(identifier: "Europe/Tallinn")!
+    func testIsoStampAcrossDstUsesTheOffsetOfThatInstant() throws {
+        let tz = try XCTUnwrap(TimeZone(identifier: "Europe/Tallinn"))
         let winter = Date(timeIntervalSince1970: 1_798_000_000)   // Dec 2026, UTC+2
         let summer = Date(timeIntervalSince1970: 1_782_000_000)   // Jun 2026, UTC+3
         XCTAssertTrue(LogLine.isoStamp(winter, timeZone: tz).hasSuffix("+02:00"))
         XCTAssertTrue(LogLine.isoStamp(summer, timeZone: tz).hasSuffix("+03:00"))
-        XCTAssertTrue(LogLine.isoStamp(winter, timeZone: TimeZone(secondsFromGMT: -16200)!).hasSuffix("-04:30"))
+        XCTAssertTrue(LogLine.isoStamp(winter, timeZone: try XCTUnwrap(TimeZone(secondsFromGMT: -16200))).hasSuffix("-04:30"))
     }
 
     func testClassifyStripsLegacyStampAndPicksChannel() {

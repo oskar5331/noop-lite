@@ -15,7 +15,10 @@ struct CapturedFrame: Decodable {
         var i = hex.startIndex
         while i < hex.endIndex {
             let j = hex.index(i, offsetBy: 2)
-            out.append(UInt8(hex[i..<j], radix: 16)!)
+            guard let byte = UInt8(hex[i..<j], radix: 16) else {
+                preconditionFailure("CapturedFrame.hex is not valid hex: \(hex)")
+            }
+            out.append(byte)
             i = j
         }
         return out
