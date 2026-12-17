@@ -38,7 +38,8 @@ final class AlarmMirrorTests: XCTestCase {
 
     func testARewriteAfterTheFireGuardKeepsTheBackup() {
         // Field flow: strap fired, the refresh at fire + 36 s rewrites the slots without the fired one. Its backup
-        // (due at fire + 60 s) must stay, and stay stored so a double-tap at fire + 40 s can still cancel it.
+        // (due at fire + 60 s) must stay, and stay stored so a double-tap at fire + 40 s can still cancel it
+        // (`AlarmMirror.cancelFired`, matched by time).
         let fire = now.addingTimeInterval(-(AlarmPlanner.rewriteGuardAfterSeconds + 1))
         let backup = MirrorAlarm(id: UUID(), occurrenceFireAt: fire, title: "Alarm")
         let diff = AlarmMirrorPlan.diff(desired: [], existing: [backup], now: now)
@@ -48,6 +49,29 @@ final class AlarmMirrorTests: XCTestCase {
         XCTAssertEqual(AlarmMirrorPlan.diff(desired: [], existing: [backup], now: later).keep, [])
         XCTAssertTrue(AlarmAftermath.ringingWindowSeconds > AlarmMirrorPlan.backupDelaySeconds)
         XCTAssertTrue(AlarmAftermath.ringingWindowSeconds < AlarmRefreshDecision.afterFireRefreshSeconds)
+    }
+
+    func testDoubleTapFindsFiredBackupsByTime() {
+        let fired = MirrorAlarm(id: UUID(), occurrenceFireAt: now.addingTimeInterval(-40), title: "Alarm")
+        let due = MirrorAlarm(id: UUID(), occurrenceFireAt: now.addingTimeInterval(3), title: "Alarm")
+        let later = MirrorAlarm(id: UUID(), occurrenceFireAt: now.addingTimeInterval(600), title: "Alarm")
+        let over = MirrorAlarm(id: UUID(), occurrenceFireAt: now.addingTimeInterval(-200), title: "Alarm")
+        XCTAssertEqual(AlarmMirrorPlan.firedRecently([fired, due, later, over], now: now), [fired, due])
+    }
+
+    func testJustFiredFindsTheRingOfARemovedAlarm() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC") ?? .gmt
+        let ringAt = cal.date(from: DateComponents(year: 2027, month: 3, day: 1, hour: 7, minute: 0)) ?? now
+        let alarm = StrapAlarm(minutes: 420, weekdays: AlarmDays.all)
+        let tenLater = ringAt.addingTimeInterval(10)
+        XCTAssertEqual(AlarmMirrorPlan.justFired(alarm, others: [], now: tenLater, calendar: cal), ringAt)
+        // Another alarm rings in the same minute: its backup is still wanted.
+        let twin = StrapAlarm(minutes: 420, weekdays: AlarmDays.all)
+        XCTAssertNil(AlarmMirrorPlan.justFired(alarm, others: [twin], now: tenLater, calendar: cal))
+        // Long after the ring, or before it: nothing to cancel.
+        XCTAssertNil(AlarmMirrorPlan.justFired(alarm, others: [], now: ringAt.addingTimeInterval(600), calendar: cal))
+        XCTAssertNil(AlarmMirrorPlan.justFired(alarm, others: [], now: ringAt.addingTimeInterval(-10), calendar: cal))
     }
 
     func testNoBackupIsAddedOnceTheStrapAlarmFired() {

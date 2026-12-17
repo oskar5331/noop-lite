@@ -85,7 +85,8 @@ extension AppModel {
             alarmRewritePending = false
         }
         updateAlarmCompanions(now: now, calendar: calendar)
-        scheduleAlarmWake(for: AlarmRefreshDecision.nextWake(decision: decision, loaded: loadedAlarms, now: now), now: now)
+        scheduleAlarmWake(for: AlarmRefreshDecision.nextWake(decision: decision, loaded: loadedAlarms, ringing: ringing,
+                                                            now: now), now: now)
     }
 
     /// Switches off one-offs that fired and drops skips that are over.
@@ -163,15 +164,26 @@ extension AppModel {
         alarmsEdited()
     }
 
-    func deleteAlarm(id: UUID) {
+    func deleteAlarm(id: UUID, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) {
+        cancelFiredBackup(of: id, now: now, calendar: calendar)
         alarms.removeAll { $0.id == id }
         alarmsEdited()
     }
 
-    func setEnabled(id: UUID, _ enabled: Bool) {
+    func setEnabled(id: UUID, _ enabled: Bool, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) {
         guard let index = alarms.firstIndex(where: { $0.id == id }) else { return }
+        if !enabled { cancelFiredBackup(of: id, now: now, calendar: calendar) }
         alarms[index].enabled = enabled
         alarmsEdited()
+    }
+
+    /// Removing an alarm that just rang must also stop its pending phone backup: the refresh keeps fired backups
+    /// (only a double-tap or Stop cancels them), so it would otherwise ring for an alarm the user removed.
+    private func cancelFiredBackup(of id: UUID, now: Date, calendar: Calendar) {
+        guard let alarm = alarms.first(where: { $0.id == id }),
+              let fire = AlarmMirrorPlan.justFired(alarm, others: alarms.filter { $0.id != id }, now: now,
+                                                   calendar: calendar) else { return }
+        alarmMirror.cancel(fireAt: fire)
     }
 
     /// Skips the next ring of a repeating alarm; one skip at a time. Returns whether anything changed.

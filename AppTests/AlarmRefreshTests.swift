@@ -53,6 +53,20 @@ final class AlarmRefreshTests: XCTestCase {
         XCTAssertEqual(AlarmRefreshDecision.nextWake(decision: .blocked(retryAt: retry), loaded: loaded, now: now), retry)
     }
 
+    func testNextWakeEndsARingWhoseSlotIsGone() {
+        // Fired 40 s ago; the rewrite after the guard dropped its slot, the next held alarm is an hour away.
+        let rung = AlarmOccurrence(fireAt: now.addingTimeInterval(-40), alarmIds: [id], crescendo: false)
+        let loaded = LoadedAlarms(slots: [slot(2, in: 3600)], writtenAt: now)
+        let end = rung.fireAt.addingTimeInterval(AlarmAftermath.ringingWindowSeconds
+                                                 + AlarmRefreshDecision.retryMarginSeconds)
+        XCTAssertEqual(AlarmRefreshDecision.nextWake(decision: .upToDate, loaded: loaded, ringing: rung, now: now), end)
+        XCTAssertNil(AlarmAftermath.ringing(rung, now: end))
+        // A ring already over adds nothing.
+        let old = AlarmOccurrence(fireAt: now.addingTimeInterval(-600), alarmIds: [id], crescendo: false)
+        XCTAssertEqual(AlarmRefreshDecision.nextWake(decision: .upToDate, loaded: loaded, ringing: old, now: now),
+                       now.addingTimeInterval(3600 + AlarmRefreshDecision.afterFireRefreshSeconds))
+    }
+
     func testFiredMatchPicksTheClosestWithinFiveMinutes() {
         let loaded = LoadedAlarms(slots: [slot(1, in: -200), slot(2, in: -20), slot(3, in: 3600)], writtenAt: now)
         XCTAssertEqual(AlarmFiredMatch.occurrence(in: loaded, now: now)?.fireAt, now.addingTimeInterval(-20))

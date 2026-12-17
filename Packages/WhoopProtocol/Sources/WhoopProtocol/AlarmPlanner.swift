@@ -91,7 +91,7 @@ public enum AlarmPlanner {
     private static let minutesPerHour = 60
     private static let minutesPerDay = 1_440
 
-    static func sameMinute(_ a: Date, _ b: Date) -> Bool {
+    public static func sameMinute(_ a: Date, _ b: Date) -> Bool {
         minuteKey(a) == minuteKey(b)
     }
 

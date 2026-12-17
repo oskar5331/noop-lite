@@ -40,13 +40,23 @@ enum AlarmRefreshDecision: Equatable {
     }
 
     /// When the app should look at the alarms again while it runs: the guard end if blocked, else just after the
-    /// next held alarm fires (when its slot has gone and the list needs refilling).
-    static func nextWake(decision: AlarmRefreshDecision, loaded: LoadedAlarms?, now: Date) -> Date? {
-        if case .blocked(let retryAt) = decision { return retryAt }
-        return (loaded?.slots ?? [])
-            .map { $0.occurrence.fireAt.addingTimeInterval(afterFireRefreshSeconds) }
-            .filter { $0 > now }
-            .min()
+    /// next held alarm fires (when its slot has gone and the list needs refilling). A ringing alarm's window end
+    /// counts too: its slot leaves `LoadedAlarms` at the rewrite after the guard, long before the ring ends.
+    static func nextWake(decision: AlarmRefreshDecision, loaded: LoadedAlarms?, ringing: AlarmOccurrence? = nil,
+                         now: Date) -> Date? {
+        let ringEnd = ringing.map {
+            $0.fireAt.addingTimeInterval(AlarmAftermath.ringingWindowSeconds + retryMarginSeconds)
+        }.flatMap { $0 > now ? $0 : nil }
+        let held: Date?
+        if case .blocked(let retryAt) = decision {
+            held = retryAt
+        } else {
+            held = (loaded?.slots ?? [])
+                .map { $0.occurrence.fireAt.addingTimeInterval(afterFireRefreshSeconds) }
+                .filter { $0 > now }
+                .min()
+        }
+        return [held, ringEnd].compactMap { $0 }.min()
     }
 }
 

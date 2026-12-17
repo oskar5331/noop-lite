@@ -30,6 +30,28 @@ enum AlarmMirrorPlan {
             .map { (fireAt: $0.fireAt, title: title(for: $0, labels: labels)) }
     }
 
+    /// The ring of `alarm` that fired within the ring window, if no other alarm in `others` shares its minute
+    /// (then the backup is still wanted for that one).
+    static func justFired(_ alarm: StrapAlarm, others: [StrapAlarm], now: Date, calendar: Calendar) -> Date? {
+        let windowStart = now.addingTimeInterval(-AlarmAftermath.ringingWindowSeconds)
+        guard let fire = AlarmPlanner.nextOccurrence(of: alarm, after: windowStart, calendar: calendar),
+              fire <= now else { return nil }
+        let shared = others.contains {
+            AlarmPlanner.nextOccurrence(of: $0, after: windowStart, calendar: calendar).map {
+                AlarmPlanner.sameMinute($0, fire)
+            } ?? false
+        }
+        return shared ? nil : fire
+    }
+
+    /// Stored backups whose strap alarm fired within the ring window (or is just due): the ones a double-tap stops.
+    static func firedRecently(_ existing: [MirrorAlarm], now: Date) -> [MirrorAlarm] {
+        existing.filter {
+            let sinceFire = now.timeIntervalSince($0.occurrenceFireAt)
+            return sinceFire >= -AlarmFiredMatch.earlySlackSeconds && sinceFire <= AlarmAftermath.ringingWindowSeconds
+        }
+    }
+
     /// `cancel`: existing backups no longer wanted whose strap alarm has not fired yet. Once it fired, only a
     /// double-tap or Stop (`AlarmMirror.cancel(for:)`) cancels the backup: the slot leaves `LoadedAlarms` at the
     /// first rewrite after the short post-fire guard, before the backup's minute is up.
@@ -126,12 +148,25 @@ final class AlarmMirror {
 
     /// The strap alarm was stopped on the phone side (double-tap or Stop): its backup must not ring.
     func cancel(for occurrence: AlarmOccurrence) {
+        cancel(fireAt: occurrence.fireAt)
+    }
+
+    func cancel(fireAt: Date) {
+        cancel { $0.occurrenceFireAt == fireAt }
+    }
+
+    /// A double-tap stops every backup whose strap alarm just fired. Matched by time, because event 57 is not
+    /// reliable live and the fired slot leaves `LoadedAlarms` at the rewrite after the guard.
+    func cancelFired(now: Date) {
+        let fired = Set(AlarmMirrorPlan.firedRecently(stored(), now: now).map(\.id))
+        cancel { fired.contains($0.id) }
+    }
+
+    private func cancel(where matches: (MirrorAlarm) -> Bool) {
         guard let backend = backend() else { return }
         let all = stored()
-        let (match, rest) = (all.filter { $0.occurrenceFireAt == occurrence.fireAt },
-                             all.filter { $0.occurrenceFireAt != occurrence.fireAt })
-        for alarm in match { cancelNow(alarm, with: backend) }
-        save(rest)
+        for alarm in all where matches(alarm) { cancelNow(alarm, with: backend) }
+        save(all.filter { !matches($0) })
     }
 
     private func cancelNow(_ alarm: MirrorAlarm, with backend: PhoneAlarmScheduler) {
