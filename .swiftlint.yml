@@ -34,6 +34,7 @@ included:
   - AppTests/Support
   - AppTests/FakeStrapTests.swift
   - AppTests/AlarmSlotTestTests.swift
+  - AppTests/EffectExplorerTests.swift
   - AppTests/StrapProbeTests.swift
   - AppTests/NightMetricsTests.swift
   - AppTests/RepositoryTests.swift

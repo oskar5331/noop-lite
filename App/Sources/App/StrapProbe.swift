@@ -26,6 +26,15 @@ enum StrapProbe {
     }
 
     static let secondsPerMinute = 60
+
+    /// Slot the Effects test arms; slot 1 stays the daily alarm's.
+    static let effectAlarmSlotId: UInt8 = 6
+
+    /// The Effects "arm as alarm" step: slot 6, a full lead after `now`, the custom pattern.
+    static func effectAlarmStep(_ steps: [HapticStep], now: Date) -> AlarmSlotStep {
+        AlarmSlotStep(slotId: effectAlarmSlotId, fireAt: testAlarmDate(now: now),
+                      pattern: .custom(steps: steps), label: "effects")
+    }
 }
 
 @MainActor
@@ -117,5 +126,26 @@ extension AppModel {
         slotTestEndTimer?.invalidate()
         slotTestEndTimer = nil
         slotTestActiveUntil = nil
+    }
+}
+
+@MainActor
+extension AppModel {
+    /// Effects: play a custom waveform row now.
+    func probeEffectPlay(_ steps: [HapticStep]) { ble.playCustomHaptic(steps) }
+
+    /// Effects: clear every strap alarm, then arm slot 6 two minutes out with the row. Shares the slot
+    /// test's active-until guard and expiry timer, so End test / the expiry restores the daily alarm.
+    func probeEffectArmAsAlarm(_ steps: [HapticStep], now: Date = Date()) {
+        let step = StrapProbe.effectAlarmStep(steps, now: now)
+        let end = step.fireAt.addingTimeInterval(AlarmSlotTestPlan.endGraceSeconds)
+        live.append(log: Self.stamped(
+            "Probe: effect alarm plan: slot \(step.slotId) at \(Self.logTimeFormatter.string(from: step.fireAt)), "
+            + HapticStepEncoder.describe(steps)))
+        ble.disableStrapAlarm()
+        slotTestActiveUntil = end
+        ble.armStrapAlarmSlot(step.slotId, at: step.fireAt, pattern: step.pattern, label: step.label)
+        scheduleSlotTestExpiry(at: end)
+        confirmToStrap("effect alarm armed")
     }
 }

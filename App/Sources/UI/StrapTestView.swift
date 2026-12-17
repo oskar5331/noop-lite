@@ -19,6 +19,7 @@ struct StrapTestView: View {
             checksSection
             alarmSection
             AlarmSlotTestSection().disabled(!ready)
+            EffectExplorerSection().disabled(!ready)
             toolsSection
             eventsSection
         }

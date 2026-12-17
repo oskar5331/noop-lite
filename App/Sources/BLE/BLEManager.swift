@@ -4212,6 +4212,19 @@ public final class BLEManager: NSObject, ObservableObject {
         log("Probe: buzz x\(n) sent (acked write)")
     }
 
+    /// noop-lite Strap test (Effects): plays a custom waveform row on a 5/MG as one acked cmd-0x13 write.
+    /// Body and caps live in `MaverickHaptics.customBuzz`; `send` can't carry custom effects.
+    func playCustomHaptic(_ steps: [HapticStep]) {
+        guard selectedModel.deviceFamily == .whoop5, state.connected, let writeFrame = commandWriter() else {
+            log("Probe: effect play skipped, needs a connected 5/MG")
+            return
+        }
+        seq = seq &+ 1
+        writeFrame(puffinCommandFrame(cmd: MaverickHaptics.runHapticPatternCommand, seq: seq,
+                                      payload: MaverickHaptics.customBuzz(steps: steps)), .withResponse)
+        log("Probe: effect play \(HapticStepEncoder.describe(steps))")
+    }
+
     /// noop-lite Strap test: the production Restart (REBOOT_STRAP 29, empty body, acked), as upstream's
     /// `rebootStrap()`. The strap drops the link and reboots; auto-reconnect picks it back up. Upstream's
     /// reboot watchdog/trail is not carried over: the strap log shows the send and the disconnect.
