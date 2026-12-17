@@ -30,6 +30,9 @@ final class DebugLoggerTests: XCTestCase {
         XCTAssertTrue(export.contains(" BLE-TX → RUN_HAPTICS"))
         XCTAssertTrue(export.contains(" USER MARK #1"))
         XCTAssertTrue(export.contains("# noop-lite debug log"))
+        XCTAssertTrue(export.contains("build: \(BuildLabel.current)\n"))
+        XCTAssertTrue(export.contains("app: \(BuildLabel.current)"))
+        XCTAssertTrue(second.clipboardText().hasPrefix("noop-lite debug log (clipboard) build \(BuildLabel.current), session"))
     }
 
     func testFirmwareConsoleFragmentsAreJoined() throws {

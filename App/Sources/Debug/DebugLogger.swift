@@ -150,6 +150,7 @@ final class DebugLogger: @unchecked Sendable {
             }
             let plan = Retention.exportPlan(sessions: sessions, currentSession: sessionId)
             var out = "noop-lite debug log export\n"
+            out += "build: \(BuildLabel.current)\n"
             out += "exported: \(LogLine.isoStamp(clock().wall, timeZone: .current))\n"
             out += "current session: \(sessionId)\n"
             out += "sessions included (newest first): \(plan.included.joined(separator: ", "))\n"
@@ -179,7 +180,7 @@ final class DebugLogger: @unchecked Sendable {
             let since = openTest?.at ?? clock().wall.addingTimeInterval(-30 * 60)
             let lines = recent.filter { $0.0 >= since }.map(\.1)
             let t = Retention.tail(lines, cap: Retention.maxClipboardBytes - 1024)
-            var head = "noop-lite debug log (clipboard) session \(sessionId)"
+            var head = "noop-lite debug log (clipboard) build \(BuildLabel.current), session \(sessionId)"
             head += openTest.map { ", test \($0.name)" } ?? ", last 30 min"
             if t.cut > 0 { head += ", \(t.cut) older lines cut (share the file for everything)" }
             return ([head] + headerLines + t.lines).joined(separator: "\n")
@@ -311,12 +312,11 @@ final class DebugLogger: @unchecked Sendable {
     }
 
     private func headerText() -> String {
-        let info = Bundle.main.infoDictionary
         var lines = [
             "# noop-lite debug log",
             "format: \(LogLine.formatVersion)",
             "session: \(sessionId) part: \(part)",
-            "app: \(info?["CFBundleShortVersionString"] as? String ?? "?") build \(info?["CFBundleVersion"] as? String ?? "?") commit \(info?["NoopGitCommit"] as? String ?? "?")",
+            "app: \(BuildLabel.current) \(Bundle.main.bundleIdentifier ?? "")",
             "os: \(ProcessInfo.processInfo.operatingSystemVersionString)",
             "device: \(Self.deviceModel())",
             "timezone: \(TimeZone.current.identifier) \(LogLine.isoStamp(startWall, timeZone: .current).suffix(6))",

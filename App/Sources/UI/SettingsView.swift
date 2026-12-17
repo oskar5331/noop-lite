@@ -1,4 +1,5 @@
 import SwiftUI
+import DebugLog
 
 /// Pair / forget the strap, the silent haptic alarm, data export and the strap log.
 struct SettingsView: View {
@@ -21,6 +22,8 @@ struct SettingsView: View {
                 logSection
                 experimentsSection
                 Section {
+                    LabeledContent("Build", value: BuildLabel.current)
+                        .textSelection(.enabled)
                     Text("noop-lite keeps everything on this iPhone. No account, no network.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
