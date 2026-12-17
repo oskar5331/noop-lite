@@ -21,12 +21,17 @@ included:
   - App/Sources/App/NoopLiteApp.swift
   - App/Sources/App/StrapProbe.swift
   - App/Sources/BLE/StrapTransport.swift
+  - App/Sources/BLE/StreamDiagnostics.swift
   - App/Sources/Data/NightMetrics.swift
   - App/Sources/Data/Repository.swift
+  - App/Sources/Data/LiveMetrics.swift
+  - App/Sources/Data/HRCoverage.swift
   - AppTests/Support
   - AppTests/FakeStrapTests.swift
   - AppTests/NightMetricsTests.swift
   - AppTests/RepositoryTests.swift
+  - AppTests/ContinuousSyncTests.swift
+  - AppTests/StreamDiagnosticsTests.swift
   - Packages/DebugLog/Sources
   - Packages/DebugLog/Tests
 
