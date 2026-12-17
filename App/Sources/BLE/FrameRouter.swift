@@ -762,6 +762,8 @@ public final class FrameRouter {
         } else {
             state.append(log: "strap: \(String(txt.prefix(300)))")
         }
+        // Console lines reach the phone in history bursts, so this also catches alarms that rang while it was away.
+        if let slot = StrapAlarmConsole.triggeredSlot(in: txt) { state.onStrapAlarmTriggered?(slot) }
     }
 
     func dispatchLiveGestureIfFresh(frame: [UInt8], now: Int = Int(Date().timeIntervalSince1970)) {

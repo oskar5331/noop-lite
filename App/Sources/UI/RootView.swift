@@ -30,6 +30,8 @@ private struct Pages: View {
     @State private var showLive = false
     @State private var showSetup = false
     @State private var showRecording = false
+    /// The Alarm page's edit sheet or confirm dialog is up (a ring cover cannot present over it).
+    @State private var alarmEditorOpen = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -41,7 +43,7 @@ private struct Pages: View {
                     .tag(RootView.Page.now)
                 NightView(onSettings: { showSettings = true })
                     .tag(RootView.Page.night)
-                AlarmView(onSettings: { showSettings = true })
+                AlarmView(onSettings: { showSettings = true }, editorOpen: $alarmEditorOpen)
                     .tag(RootView.Page.alarm)
                 WorkoutsView(isCurrent: page == .workouts, workout: model.workout,
                              onSettings: { showSettings = true }, onNew: { showSetup = true },
@@ -56,6 +58,13 @@ private struct Pages: View {
         .modifier(WorkoutPresentation(workout: model.workout, page: $page, showSettings: $showSettings,
                                       showLive: $showLive, showSetup: $showSetup,
                                       showRecording: $showRecording))
+        .modifier(AlarmRingingPresentation(
+            sheetOpen: showSettings || showLive || showSetup || showRecording || alarmEditorOpen,
+            closeSheets: {
+                showSettings = false; showLive = false; showSetup = false; showRecording = false
+            },
+            recordingOpen: showRecording,
+            reopenRecording: { showRecording = model.workout.active != nil }))
     }
 
     /// Now's REC button. Off then on the next run loop, so a flag left true by a presentation that

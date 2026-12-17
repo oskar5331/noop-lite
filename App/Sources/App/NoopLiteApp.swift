@@ -5,6 +5,10 @@ import DebugLog
 @main
 struct NoopLiteApp: App {
     @StateObject private var model = AppModel()
+
+    init() {
+        AlarmKitBackend.install()
+    }
     @Environment(\.scenePhase) private var scenePhase
     /// Live mode exit is debounced: iOS can report background and active again within ~100 ms (seen in
     /// a strap log: live mode on→off in 77 ms), which used to send the motion stop to the strap.
@@ -23,9 +27,8 @@ struct NoopLiteApp: App {
             switch phase {
             case .active:
                 model.debugLogger?.record(.state, "app active")
-                // Upstream: re-arm the single-instant firmware alarm and pull a fresh sync on open
-                // (BackfillPolicy floors the foreground trigger, so rapid re-opens are a no-op).
-                if model.alarmEnabled { model.applySmartAlarm() }
+                // Pull a fresh sync on open (BackfillPolicy floors the foreground trigger, so rapid re-opens
+                // are a no-op); `enterLiveMode` refreshes the alarm list.
                 cancelPendingLiveExit()
                 model.enterLiveMode()
                 model.ble.requestSync(.foreground)

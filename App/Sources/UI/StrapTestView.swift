@@ -51,7 +51,7 @@ struct StrapTestView: View {
             }
             buzzChoices
             CheckRow(title: "Alarm in \(StrapProbe.testAlarmLeadMinutes) minutes",
-                     detail: "Replaces your daily alarm until you restore it") {
+                     detail: "Replaces your alarm list until you restore it") {
                 RunButton(label: "Set test alarm") { confirmTestAlarm = true }
                     .disabled(!ready)
             }
@@ -59,7 +59,7 @@ struct StrapTestView: View {
                                 titleVisibility: .visible) {
                 Button("Set test alarm") { model.probeAlarmSoon() }
             } message: {
-                Text("The test alarm replaces your daily alarm until you tap Restore.")
+                Text("The test alarm replaces your alarm list until you tap Restore.")
             }
         } header: {
             GroupHeader("Checks")
@@ -83,7 +83,7 @@ struct StrapTestView: View {
         Section {
             ActionRow(title: "Read back stored alarm") { model.probeReadAlarm() }
             ActionRow(title: "Disarm alarm") { model.probeDisarm() }
-            ActionRow(title: "Restore my daily alarm") { model.probeRestoreDailyAlarm() }
+            ActionRow(title: "Restore my alarm list") { model.probeRestoreDailyAlarm() }
         } header: {
             GroupHeader("Alarm")
         } footer: {

@@ -25,6 +25,12 @@ public final class UNMutableNotificationContent: UNNotificationContent {
     public override init() {}
 }
 public class UNNotificationTrigger {}
+public final class UNCalendarNotificationTrigger: UNNotificationTrigger {
+    public init(dateMatching: DateComponents, repeats: Bool) {}
+}
+public final class UNTimeIntervalNotificationTrigger: UNNotificationTrigger {
+    public init(timeInterval: TimeInterval, repeats: Bool) {}
+}
 public final class UNNotificationRequest {
     public init(identifier: String, content: UNNotificationContent, trigger: UNNotificationTrigger?) {}
 }
@@ -38,5 +44,6 @@ public final class UNUserNotificationCenter {
     public static func current() -> UNUserNotificationCenter { UNUserNotificationCenter() }
     public func requestAuthorization(options: UNAuthorizationOptions,
                                      completionHandler: @escaping (Bool, Error?) -> Void) {}
+    public func removePendingNotificationRequests(withIdentifiers: [String]) {}
     public func add(_ request: UNNotificationRequest, withCompletionHandler: ((Error?) -> Void)? = nil) {}
 }

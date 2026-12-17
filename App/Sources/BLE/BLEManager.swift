@@ -977,7 +977,7 @@ public final class BLEManager: NSObject, ObservableObject {
     /// persisted `alarm.lastArmConnected` diagnostic key off THIS, not merely a non-nil
     /// `connectedPeripheralUUID`, so an arm attempted before characteristic discovery finishes (e.g. mid
     /// state-restoration) is reported "queued" — matching whether `send()` dropped it — not a false "armed".
-    private var commandChannelReady: Bool {
+    var commandChannelReady: Bool {
         state.connected && (transport != nil || (peripheral?.state == .connected && cmdCharacteristic != nil))
     }
 
@@ -4245,7 +4245,7 @@ public final class BLEManager: NSObject, ObservableObject {
         seq = seq &+ 1
         writeFrame(puffinCommandFrame(cmd: MaverickHaptics.runHapticPatternCommand, seq: seq,
                                       payload: MaverickHaptics.customBuzz(steps: steps, plays: plays)), .withResponse)
-        log("Probe: effect play \(HapticStepEncoder.describe(steps)) x\(MaverickHaptics.clampedPlays(plays))")
+        log("Probe: effect play \(HapticStepEncoder.describe(MaverickHaptics.playedSteps(steps, plays: plays))) x\(MaverickHaptics.clampedPlays(plays))")
     }
 
     /// noop-lite Strap test: the production Restart (REBOOT_STRAP 29, empty body, acked), as upstream's

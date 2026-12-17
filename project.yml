@@ -40,6 +40,7 @@ targets:
         UIBackgroundModes: [bluetooth-central]
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
+        NSAlarmKitUsageDescription: "Rings your phone if the strap alarm isn't stopped."
         NSBluetoothAlwaysUsageDescription: "noop-lite connects to your strap over Bluetooth to sync your data."
     settings:
       base:
