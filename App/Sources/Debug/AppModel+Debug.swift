@@ -67,26 +67,37 @@ extension AppModel {
     func debugStoreLines() async -> [String] {
         guard let store = repo.store else { return ["store: not open"] }
         var out: [String] = []
+        // swiftlint:disable:next unexplained_try_optional - reason: store stats are optional extras in the export summary; absent means unreadable
         if let counts = try? await store.storageRowCounts() {
             out.append("store rows: " + counts.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
                 .joined(separator: " "))
         }
+        // swiftlint:disable:next unexplained_try_optional - reason: as above, an unreadable newest-sample time is simply left out
         if let ts = try? await store.latestHRSampleTs(deviceId: ble.deviceId) {
             out.append("store newest HR sample: \(ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: TimeInterval(ts))))")
         }
+        // swiftlint:disable:next unexplained_try_optional - reason: as above, an unreadable cursor is simply left out
         if let trim = try? await store.cursor("strap_trim") { out.append("cursor strap_trim=\(trim)") }
         return out.isEmpty ? ["store: no stats"] : out
     }
 
     /// Snapshot, flush and build the share file (used by Share and by Capture bug report).
     func debugExport(bugReport: String? = nil) async -> URL? {
-        guard let logger = debugLogger else { return try? exportLogFile() }
+        guard let logger = debugLogger else {
+            do { return try exportLogFile() } catch {
+                live.append(log: Self.stamped("Debug log export failed: \(error)"))
+                return nil
+            }
+        }
         if let bugReport {
             logger.record(.user, "BUG-REPORT")
             for l in debugSnapshotLines() { logger.record(.state, "snapshot " + l) }
             logger.note(bugReport)
         }
         let summary = debugSnapshotLines() + (await debugStoreLines())
-        return try? logger.exportFile(summary: summary)
+        do { return try logger.exportFile(summary: summary) } catch {
+            logger.record(.state, "export failed: \(error)")
+            return nil
+        }
     }
 }

@@ -100,6 +100,7 @@ public enum LogLine {
 
     /// Normal level: a hex run of 16+ characters becomes `<N bytes hex>` so frames stay readable and small.
     public static func compactHex(_ s: String) -> String {
+        // swiftlint:disable:next unexplained_try_optional - reason: constant pattern; if it ever failed the line is written unshortened
         guard let re = try? NSRegularExpression(pattern: "\\b[0-9a-fA-F]{16,}\\b") else { return s }
         let ns = s as NSString
         var out = s
