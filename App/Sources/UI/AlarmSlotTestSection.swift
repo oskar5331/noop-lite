@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Strap test → Alarm slots. Four opt-in tests of the strap's alarm slots; see `AlarmSlotTestPlan`.
 struct AlarmSlotTestSection: View {
+    @Environment(\.theme) private var theme
     @EnvironmentObject private var model: AppModel
     @State private var pending: AlarmSlotTestKind?
 
@@ -24,18 +25,18 @@ struct AlarmSlotTestSection: View {
     var body: some View {
         Section {
             ForEach(AlarmSlotTestKind.allCases, id: \.self) { kind in
-                Button(Self.titles[kind] ?? kind.name) { pending = kind }
+                ActionRow(title: Self.titles[kind] ?? kind.name) { pending = kind }
             }
             if let until = activeUntil {
-                Text("Running until \(AppModel.logTimeFormatter.string(from: until))")
-                    .font(.footnote)
+                ResultChip(kind: .waiting, text: "Running until \(AppModel.logTimeFormatter.string(from: until))")
             }
-            Button("End test and restore daily alarm") { model.probeEndSlotTest() }
+            ActionRow(title: "End test and restore daily alarm") { model.probeEndSlotTest() }
         } header: {
-            Text("Alarm slots")
+            GroupHeader("Alarm slots")
         } footer: {
-            Text("Each test clears all strap alarms first, including your daily one.")
+            GroupFooter("Each test clears all strap alarms first, including your daily one.")
         }
+        .groupedRows()
         .confirmationDialog("Clear all strap alarms?", isPresented: Binding(
             get: { pending != nil }, set: { if !$0 { pending = nil } }), titleVisibility: .visible) {
             if let kind = pending {

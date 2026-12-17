@@ -15,7 +15,15 @@ struct RootView: View {
         }
     }
 
-    @State private var page: Page = .now
+    var body: some View {
+        Pages().themed()
+    }
+}
+
+/// Split from `RootView` so it reads the theme that `.themed()` provides.
+private struct Pages: View {
+    @Environment(\.theme) private var theme
+    @State private var page: RootView.Page = .now
     @State private var showSettings = false
     @State private var showLive = false
 
@@ -23,52 +31,18 @@ struct RootView: View {
         VStack(spacing: 0) {
             TabView(selection: $page) {
                 NowView(onSettings: { showSettings = true }, onLive: { showLive = true })
-                    .tag(Page.now)
+                    .tag(RootView.Page.now)
                 NightView(onSettings: { showSettings = true })
-                    .tag(Page.night)
+                    .tag(RootView.Page.night)
                 AlarmView(onSettings: { showSettings = true })
-                    .tag(Page.alarm)
+                    .tag(RootView.Page.alarm)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            PageDots(page: $page)
+            PageDots(pages: RootView.Page.allCases, title: \.title, selection: $page)
         }
-        .background(Glance.bg.ignoresSafeArea())
-        .foregroundStyle(Glance.text)
-        .tint(Glance.accent)
-        .sheet(isPresented: $showSettings) { SettingsView() }
-        .sheet(isPresented: $showLive) { LiveView() }
-    }
-}
-
-/// Bottom page indicator: a pill for the current page, dots for the others, each with its name.
-struct PageDots: View {
-    @Binding var page: RootView.Page
-
-    var body: some View {
-        HStack(spacing: 8) {
-            ForEach(RootView.Page.allCases) { p in
-                let current = p == page
-                Button {
-                    withAnimation(.easeInOut(duration: 0.25)) { page = p }
-                } label: {
-                    VStack(spacing: 6) {
-                        Capsule()
-                            .fill(current ? Glance.accent : Glance.muted)
-                            .frame(width: current ? 22 : 8, height: 8)
-                        Text(p.title)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(current ? Glance.text : Glance.secondary)
-                    }
-                    .frame(minWidth: 64, minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(p.title)
-                .accessibilityAddTraits(current ? .isSelected : [])
-            }
-        }
-        .padding(.top, 8)
-        .padding(.bottom, 4)
-        .animation(.easeInOut(duration: 0.2), value: page)
+        .background(theme.bg.ignoresSafeArea())
+        .foregroundStyle(theme.ink)
+        .sheet(isPresented: $showSettings) { SettingsView().themed() }
+        .sheet(isPresented: $showLive) { LiveView().themed() }
     }
 }

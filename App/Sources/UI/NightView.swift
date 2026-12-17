@@ -3,6 +3,7 @@ import Charts
 
 /// Night: last night's sleep, sleep and wake times, resting HR, HRV (RMSSD) and a 7-night sleep chart.
 struct NightView: View {
+    @Environment(\.theme) private var theme
     @EnvironmentObject private var repo: Repository
     let onSettings: () -> Void
 
@@ -15,16 +16,14 @@ struct NightView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PageHeader(onSettings: onSettings) {
-                HStack(spacing: 8) {
-                    StatusDot(color: latest == nil ? Glance.muted : Glance.accent)
-                    Text(headerText)
-                }
+            StatusLine(onSettings: onSettings) {
+                StatusDot(color: latest == nil ? theme.inkFaint : theme.accent)
+                Text(headerText)
             }
             ScrollView {
-                VStack(spacing: 24) {
+                VStack(spacing: ThemeSpace.s6) {
                     slept
-                    HStack(spacing: 10) {
+                    HStack(spacing: ThemeSpace.s3) {
                         metricTile("Resting HR", latest?.restingHR.map(String.init), unit: "bpm",
                                    series: bars.map { $0.restingHR.map(Double.init) })
                         metricTile("HRV · RMSSD", latest?.hrvRmssd.map { String(Int($0.rounded())) }, unit: "ms",
@@ -32,9 +31,9 @@ struct NightView: View {
                     }
                     weekChart
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 24)
-                .padding(.bottom, 12)
+                .padding(.horizontal, ThemeSpace.s5)
+                .padding(.top, ThemeSpace.s6)
+                .padding(.bottom, ThemeSpace.s3)
             }
             .refreshable { await repo.refresh() }
         }
@@ -48,18 +47,18 @@ struct NightView: View {
     }
 
     private var slept: some View {
-        VStack(spacing: 2) {
-            Text("Slept").font(.system(size: 14)).foregroundStyle(Glance.secondary)
+        VStack(spacing: ThemeSpace.s1) {
+            Text("Slept").textStyle(ThemeType.callout).foregroundStyle(theme.inkMuted)
             Text(NightSeries.duration(latest?.sleepSeconds))
-                .font(.system(size: 88, weight: .bold))
-                .tracking(-4)
+                .textStyle(ThemeType.displayLarge)
+                .foregroundStyle(theme.ink)
                 .monospacedDigit()
                 .lineLimit(1)
-                .minimumScaleFactor(0.5)
+                .minimumScaleFactor(ComponentMetrics.displayMinScale)
             if let a = latest?.sleepStart, let b = latest?.sleepEnd {
                 Text("\(Self.clock(a)) – \(Self.clock(b))")
-                    .font(.system(size: 15))
-                    .foregroundStyle(Glance.secondary)
+                    .textStyle(ThemeType.callout)
+                    .foregroundStyle(theme.inkMuted)
                     .monospacedDigit()
             }
         }
@@ -68,48 +67,48 @@ struct NightView: View {
     }
 
     private func metricTile(_ label: String, _ value: String?, unit: String, series: [Double?]) -> some View {
-        GlanceCard {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(label).font(.system(size: 13)).foregroundStyle(Glance.secondary)
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(value ?? "--").font(.system(size: 44, weight: .bold)).monospacedDigit()
-                        .lineLimit(1).minimumScaleFactor(0.6)
-                    Text(unit).font(.system(size: 15)).foregroundStyle(Glance.secondary)
+        Card {
+            VStack(alignment: .leading, spacing: ThemeSpace.s1) {
+                Text(label).textStyle(ThemeType.overline.regular).foregroundStyle(theme.inkMuted)
+                HStack(alignment: .firstTextBaseline, spacing: ThemeSpace.s1) {
+                    Text(value ?? "--").textStyle(ThemeType.metric).foregroundStyle(theme.ink).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(ComponentMetrics.metricMinScale)
+                    Text(unit).textStyle(ThemeType.callout).foregroundStyle(theme.inkMuted)
                 }
-                Sparkline(values: series).frame(height: 32)
+                Sparkline(values: series).frame(height: ComponentMetrics.sparklineHeight)
             }
         }
         .accessibilityElement(children: .combine)
     }
 
     private var weekChart: some View {
-        GlanceCard {
-            VStack(alignment: .leading, spacing: 10) {
+        Card {
+            VStack(alignment: .leading, spacing: ThemeSpace.s3) {
                 HStack {
                     Text("Sleep · 7 nights")
                     Spacer()
                     if let avg = NightSeries.averageSleep(bars) { Text("avg \(NightSeries.duration(avg))") }
                 }
-                .font(.system(size: 13))
-                .foregroundStyle(Glance.secondary)
+                .textStyle(ThemeType.overline.regular)
+                .foregroundStyle(theme.inkMuted)
                 Chart(Array(bars.enumerated()), id: \.element.id) { i, bar in
                     BarMark(x: .value("Night", bar.day),
                             y: .value("Hours", Double(bar.sleepSeconds ?? 0) / 3600),
-                            width: .ratio(0.82))
-                        .cornerRadius(4)
-                        .foregroundStyle(i == bars.count - 1 ? Glance.accent : Glance.muted)
+                            width: .ratio(ComponentMetrics.weekBarRatio))
+                        .cornerRadius(ComponentMetrics.weekBarRadius)
+                        .foregroundStyle(i == bars.count - 1 ? theme.accent : theme.inkFaint)
                 }
                 .chartYAxis(.hidden)
                 .chartXAxis {
                     AxisMarks { value in
                         AxisValueLabel {
                             if let key = value.as(String.self), let bar = bars.first(where: { $0.day == key }) {
-                                Text(bar.letter).font(.system(size: 11)).foregroundStyle(Glance.secondary)
+                                Text(bar.letter).textStyle(ThemeType.micro).foregroundStyle(theme.inkMuted)
                             }
                         }
                     }
                 }
-                .frame(height: 110)
+                .frame(height: ComponentMetrics.weekChartHeight)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -134,6 +133,7 @@ struct NightView: View {
 
 /// Tiny trend line for the last nights; gaps are skipped, the newest point gets a dot.
 struct Sparkline: View {
+    @Environment(\.theme) private var theme
     let values: [Double?]
 
     var body: some View {
@@ -142,13 +142,13 @@ struct Sparkline: View {
             ForEach(pts, id: \.0) { i, v in
                 LineMark(x: .value("i", i), y: .value("v", v))
                     .interpolationMethod(.linear)
-                    .foregroundStyle(Glance.accent)
-                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    .foregroundStyle(theme.accent)
+                    .lineStyle(StrokeStyle(lineWidth: ComponentMetrics.chartLine, lineCap: .round, lineJoin: .round))
             }
             if let last = pts.last {
                 PointMark(x: .value("i", last.0), y: .value("v", last.1))
-                    .foregroundStyle(Glance.accent)
-                    .symbolSize(40)
+                    .foregroundStyle(theme.accent)
+                    .symbolSize(ComponentMetrics.sparklineDotArea)
             }
         }
         .chartXScale(domain: 0...max(1, values.count - 1))

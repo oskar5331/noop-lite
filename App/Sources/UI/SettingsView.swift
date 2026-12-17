@@ -1,17 +1,20 @@
 import SwiftUI
 
-/// Settings (sheet from the gear): strap, export, sync, Now ring and storage, experiments.
+/// Settings (sheet from the gear): strap, export, sync, appearance, Now ring and storage, experiments.
 struct SettingsView: View {
+    @Environment(\.theme) private var theme
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var live: LiveState
     @EnvironmentObject private var repo: Repository
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(ThemeChoice.storageKey) private var themeChoice: ThemeChoice = .dark
 
     @State private var confirmForget = false
     @State private var confirmRepair = false
     @State private var exportFormat: Repository.ExportFormat = .csv
     @State private var exportRange: ExportRange = .month
     @State private var exportError: String?
+    @State private var logError: String?
     @State private var preparing = false
     @State private var shareFiles: SharedFiles?
     @State private var dbBytes: Int64?
@@ -22,18 +25,19 @@ struct SettingsView: View {
                 strapSection
                 exportSection
                 syncSection
+                appearanceSection
                 storageSection
                 experimentsSection
             }
-            .glanceList()
+            .groupedList()
             .navigationTitle("Settings")
+            .toolbarBackground(theme.bg, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    CircleIconButton(systemImage: "xmark", label: "Close settings", tint: Glance.text) { dismiss() }
+                    IconButton(systemImage: "xmark", label: "Close settings", tint: theme.ink) { dismiss() }
                 }
             }
         }
-        .tint(Glance.accent)
         .sheet(item: $shareFiles) { f in ActivitySheet(items: f.urls) }
         .task {
             dbBytes = await repo.databaseSizeBytes()
@@ -45,14 +49,13 @@ struct SettingsView: View {
 
     private var strapSection: some View {
         Section {
-            LabeledContent(live.advertisingName ?? "WHOOP 5.0", value: live.connected ? "Connected" : "Not connected")
-            LabeledContent("Firmware", value: live.strapFirmware ?? "--")
+            ValueRow(label: live.advertisingName ?? "WHOOP 5.0", value: live.connected ? "Connected" : "Not connected")
+            ValueRow(label: "Firmware", value: live.strapFirmware ?? "--")
             if let hint = live.reconnectGuide ?? live.pairingHint {
-                Text(hint).font(.footnote).foregroundStyle(Glance.warning)
+                Text(hint).textStyle(ThemeType.callout).foregroundStyle(theme.warning)
             }
             if live.connected || live.bonded {
-                Button("Re-pair") { confirmRepair = true }
-                    .foregroundStyle(Glance.accent)
+                ActionRow(title: "Re-pair") { confirmRepair = true }
                     .confirmationDialog("Pair the strap again?", isPresented: $confirmRepair, titleVisibility: .visible) {
                         Button("Re-pair") {
                             model.forgetStrap()
@@ -62,54 +65,43 @@ struct SettingsView: View {
                         Text("Put the strap in pairing mode. Stored data stays.")
                     }
             } else {
-                Button("Pair strap") { model.scan() }
-                    .foregroundStyle(Glance.accent)
+                ActionRow(title: "Pair strap") { model.scan() }
             }
-            Button("Forget strap", role: .destructive) { confirmForget = true }
-                .foregroundStyle(Glance.destructive)
+            ActionRow(title: "Forget strap", destructive: true) { confirmForget = true }
                 .confirmationDialog("Forget this strap?", isPresented: $confirmForget, titleVisibility: .visible) {
                     Button("Forget", role: .destructive) { model.forgetStrap() }
                 } message: {
                     Text("Stored data stays.")
                 }
         } header: {
-            Text("Strap")
+            GroupHeader("Strap")
         }
-        .glanceRow()
+        .groupedRows()
     }
 
     // MARK: Export
 
     private var exportSection: some View {
         Section {
-            Picker("Format", selection: $exportFormat) {
-                Text("CSV").tag(Repository.ExportFormat.csv)
-                Text("JSON").tag(Repository.ExportFormat.json)
-            }
-            .pickerStyle(.segmented)
+            SegmentedControl(label: "Format", options: [Repository.ExportFormat.csv, .json],
+                             title: { $0 == .csv ? "CSV" : "JSON" }, selection: $exportFormat)
             Picker("Range", selection: $exportRange) {
                 ForEach(ExportRange.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.menu)
-            Button {
-                export()
-            } label: {
-                HStack(spacing: 8) {
-                    if preparing { ProgressView().tint(Glance.onAccent) } else { Image(systemName: "square.and.arrow.up") }
+            Button(action: export) {
+                HStack(spacing: ThemeSpace.s2) {
+                    if preparing { ProgressView().tint(theme.onAccent) } else { Image(systemName: "square.and.arrow.up") }
                     Text("Export")
                 }
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(Glance.onAccent)
-                .frame(maxWidth: .infinity, minHeight: 46)
-                .background(Glance.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.primary)
             .disabled(preparing)
-            if let exportError { Text(exportError).font(.footnote).foregroundStyle(Glance.destructive) }
+            if let exportError { Text(exportError).textStyle(ThemeType.callout).foregroundStyle(theme.danger) }
         } header: {
-            Text("Export")
+            GroupHeader("Export")
         }
-        .glanceRow()
+        .groupedRows()
     }
 
     private func export() {
@@ -134,15 +126,27 @@ struct SettingsView: View {
             Toggle("Motion stream while open", isOn: $model.liveMotion)
             Toggle("Broadcast heart rate", isOn: $model.broadcastHr)
             if let status = live.broadcastHrStatus {
-                LabeledContent("Broadcast", value: status)
+                ValueRow(label: "Broadcast", value: status)
             }
             if let c = repo.todayCoverage {
-                LabeledContent("Heart rate today", value: "\(c.percent)%")
+                ValueRow(label: "Heart rate today", value: "\(c.percent)%")
             }
         } header: {
-            Text("Sync")
+            GroupHeader("Sync")
         }
-        .glanceRow()
+        .groupedRows()
+    }
+
+    // MARK: Appearance
+
+    private var appearanceSection: some View {
+        Section {
+            SegmentedControl(label: "Appearance", options: ThemeChoice.allCases, title: \.title,
+                             selection: $themeChoice)
+        } header: {
+            GroupHeader("Appearance")
+        }
+        .groupedRows()
     }
 
     // MARK: Ring and storage
@@ -152,17 +156,25 @@ struct SettingsView: View {
             NavigationLink {
                 RingTrackerView()
             } label: {
-                LabeledContent("Ring around heart rate", value: model.ringTracker.title)
+                ValueRow(label: "Ring around heart rate", value: model.ringTracker.title)
             }
-            LabeledContent("Used on this iPhone",
-                           value: dbBytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "--")
-            Button("Share strap log") {
-                if let url = try? model.exportLogFile() { shareFiles = SharedFiles(urls: [url]) }
-            }
+            ValueRow(label: "Used on this iPhone",
+                     value: dbBytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "--")
+            ActionRow(title: "Share strap log", action: shareLog)
+            if let logError { Text(logError).textStyle(ThemeType.callout).foregroundStyle(theme.danger) }
         } header: {
-            Text("Home screen and storage")
+            GroupHeader("Home screen and storage")
         }
-        .glanceRow()
+        .groupedRows()
+    }
+
+    private func shareLog() {
+        logError = nil
+        do {
+            shareFiles = SharedFiles(urls: [try model.exportLogFile()])
+        } catch {
+            logError = error.localizedDescription
+        }
     }
 
     // MARK: Experiments
@@ -175,13 +187,13 @@ struct SettingsView: View {
                     StrapTestView()
                 } label: {
                     Label("Open strap test", systemImage: "flask")
-                        .foregroundStyle(Glance.accent)
+                        .foregroundStyle(theme.accent)
                 }
             }
         } header: {
-            Text("Experiments")
+            GroupHeader("Experiments")
         }
-        .glanceRow()
+        .groupedRows()
     }
 }
 
@@ -192,6 +204,7 @@ struct SharedFiles: Identifiable {
 
 /// Settings → Ring around heart rate.
 struct RingTrackerView: View {
+    @Environment(\.theme) private var theme
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
@@ -202,26 +215,26 @@ struct RingTrackerView: View {
                         model.ringTracker = t
                     } label: {
                         HStack {
-                            Text(t.title).foregroundStyle(Glance.text)
+                            Text(t.title).foregroundStyle(theme.ink)
                             Spacer()
                             if model.ringTracker == t {
-                                Image(systemName: "checkmark").foregroundStyle(Glance.accent)
+                                Image(systemName: "checkmark").foregroundStyle(theme.accent)
                             }
                         }
                     }
                 }
             }
-            .glanceRow()
+            .groupedRows()
             if model.ringTracker == .steps {
                 Section {
-                    Stepper(value: $model.stepGoal, in: 1_000...50_000, step: 500) {
-                        LabeledContent("Step goal", value: RingProgress.grouped(model.stepGoal))
+                    Stepper(value: $model.stepGoal, in: RingProgress.stepGoalRange, step: RingProgress.stepGoalStep) {
+                        ValueRow(label: "Step goal", value: RingProgress.grouped(model.stepGoal))
                     }
                 }
-                .glanceRow()
+                .groupedRows()
             }
         }
-        .glanceList()
+        .groupedList()
         .navigationTitle("Ring around heart rate")
         .navigationBarTitleDisplayMode(.inline)
     }

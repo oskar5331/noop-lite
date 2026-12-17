@@ -1,7 +1,7 @@
 import Foundation
 
 // Pure logic behind the Glance screens (Now ring, Night chart, Alarm days, Live ranges, export
-// range). No SwiftUI, no BLE, no store: unit-tested in AppTests/GlanceLogicTests.
+// range, appearance). No SwiftUI, no BLE, no store: unit-tested in AppTests/GlanceLogicTests.
 
 // MARK: - Now ring
 
@@ -21,6 +21,10 @@ enum RingTracker: String, CaseIterable, Identifiable {
 }
 
 enum RingProgress {
+    /// Step goals offered in Settings, and the stepper's increment.
+    static let stepGoalRange = 1_000...50_000
+    static let stepGoalStep = 500
+
     /// `value / goal`, clamped to 0...1; 0 when either is missing or the goal isn't positive.
     static func fraction(_ value: Double?, goal: Double) -> Double {
         guard let value, goal > 0, value.isFinite else { return 0 }
@@ -153,41 +157,29 @@ enum NightSeries {
 
 // MARK: - Live ranges
 
-/// How the Live graph maps time onto its x axis. A strategy, so a non-linear range (the "Squeezed"
-/// range being designed separately) can be added as another `LiveRange` case with its own axis
-/// without touching the chart.
-protocol LiveTimeAxis {
-    /// Points the chart should draw at `now`.
-    func visible(_ points: [LiveMetrics.HRPoint], now: Date) -> [LiveMetrics.HRPoint]
-    /// The x-axis domain at `now`.
-    func domain(now: Date) -> ClosedRange<Date>
-}
-
-/// Plain sliding window: the last `seconds`, evenly spaced.
-struct LinearTimeAxis: LiveTimeAxis {
-    let seconds: TimeInterval
-    func visible(_ points: [LiveMetrics.HRPoint], now: Date) -> [LiveMetrics.HRPoint] {
-        points.filter { now.timeIntervalSince($0.at) <= seconds }
-    }
-    func domain(now: Date) -> ClosedRange<Date> { now.addingTimeInterval(-seconds)...now }
-}
-
-/// The Live screen's range picker. Add new ranges (e.g. `.squeezed`) here.
+/// The Live screen's range picker.
 enum LiveRange: String, CaseIterable, Identifiable {
-    case fiveMinutes, tenMinutes
+    case fiveMinutes, tenMinutes, squeezed
     var id: String { rawValue }
+
+    static let fiveMinutesSeconds = 300
+    static let tenMinutesSeconds = 600
 
     var title: String {
         switch self {
         case .fiveMinutes: return "5 min"
         case .tenMinutes: return "10 min"
+        case .squeezed: return "Squeezed"
         }
     }
 
-    var axis: any LiveTimeAxis {
+    /// A fresh axis for this range (the Squeezed axis keeps easing state, so switch ranges by
+    /// making a new one).
+    func makeAxis() -> any LiveTimeAxis {
         switch self {
-        case .fiveMinutes: return LinearTimeAxis(seconds: 300)
-        case .tenMinutes: return LinearTimeAxis(seconds: 600)
+        case .fiveMinutes: return LinearTimeAxis(seconds: Self.fiveMinutesSeconds, tickMinutes: [1, 2, 3, 4])
+        case .tenMinutes: return LinearTimeAxis(seconds: Self.tenMinutesSeconds, tickMinutes: [2, 4, 6, 8])
+        case .squeezed: return SqueezedTimeAxis()
         }
     }
 }
@@ -234,6 +226,20 @@ enum ExportRange: String, CaseIterable, Identifiable {
 // MARK: - Now status
 
 enum GlanceText {
+    /// How often the "Synced … ago" tile and the alarm countdown refresh.
+    static let syncedRefreshSeconds: TimeInterval = 30
+
+    /// SF Symbol for a battery level (the status line's battery glyph).
+    static func batterySymbol(_ pct: Double) -> String {
+        switch pct {
+        case ..<13: return "battery.0percent"
+        case ..<38: return "battery.25percent"
+        case ..<63: return "battery.50percent"
+        case ..<88: return "battery.75percent"
+        default: return "battery.100percent"
+        }
+    }
+
     /// "just now", "4 min ago", "2 h ago", "3 d ago"; "Never" without a sync.
     static func ago(_ t: TimeInterval?, now: Date) -> String {
         guard let t else { return "Never" }
@@ -249,5 +255,39 @@ enum GlanceText {
         if connected && encryptedBond { return "Connected" }
         if connected { return "Connected, not paired" }
         return "Not connected"
+    }
+}
+
+// MARK: - Appearance
+
+/// Settings → Appearance. Dark is the default (CVI); System follows the iPhone's appearance.
+enum ThemeChoice: String, CaseIterable, Identifiable {
+    case dark, light, system
+    static let storageKey = "themeChoice"
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .dark: return "Dark"
+        case .light: return "Light"
+        case .system: return "System"
+        }
+    }
+
+    func palette(systemIsDark: Bool) -> ThemePalette {
+        switch self {
+        case .dark: return .dark
+        case .light: return .light
+        case .system: return systemIsDark ? .dark : .light
+        }
+    }
+
+    /// The colour scheme to force on system controls; nil follows the system.
+    var forcesDark: Bool? {
+        switch self {
+        case .dark: return true
+        case .light: return false
+        case .system: return nil
+        }
     }
 }

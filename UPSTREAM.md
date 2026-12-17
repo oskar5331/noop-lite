@@ -22,9 +22,10 @@ To pull a later upstream fix, diff the upstream path from the commit below and a
 | BLEManager `setBroadcastHr` + its write-ack / read-back handlers, `startLiveMotion`/`stopLiveMotion`, motion fail-safe | Strand/BLE/BLEManager.swift `setBroadcastHr`, `startGroundTruthRawCapture`/`stopGroundTruthRawCapture`, `stopUnexpectedRealtimeImu` (5.0 only, no ECG gate) | 2a1de76 |
 
 New in noop-lite (no upstream counterpart): `App/Sources/BLE/{StrapTransport, StreamDiagnostics}.swift`,
-`App/Sources/Data/{NightMetrics, Repository, LiveMetrics, HRCoverage, StepTotals}.swift` (Repository replaces upstream's 3.5k-line one),
-`App/Sources/UI/*`, `App/Sources/App/{NoopLiteApp, GlanceLogic}.swift`, the app icon, `AppTests/Support/FakeStrap.swift`,
-`AppTests/{FakeStrapTests, NightMetricsTests, RepositoryTests, ContinuousSyncTests, StreamDiagnosticsTests, GlanceLogicTests}.swift`, `App/Sources/App/StrapProbe.swift`, `App/Sources/Debug/*`, `Packages/DebugLog`, `.swiftlint.yml`, `AppTests/Resources/whoop5_offload.json` (real
+`App/Sources/Data/{NightMetrics, Repository, LiveMetrics, HRCoverage, StepTotals, SqueezeAxis, LivePlot}.swift` (Repository replaces upstream's 3.5k-line one),
+`App/Sources/UI/*` (incl. `UI/Theme`, `UI/Components`), `App/Resources/Theme/tokens.json` (from the noop-lite CVI design system), `tools/gen-theme/`, `App/Sources/App/{NoopLiteApp, GlanceLogic}.swift`, the app icon, `AppTests/Support/FakeStrap.swift`,
+`AppTests/{FakeStrapTests, NightMetricsTests, RepositoryTests, ContinuousSyncTests, StreamDiagnosticsTests, GlanceLogicTests, SqueezeAxisTests, ThemeTokensTests}.swift`, `App/Sources/App/StrapProbe.swift`, `App/Sources/Debug/*`, `Packages/DebugLog`, `.swiftlint.yml`, `AppTests/Resources/whoop5_offload.json` (real
 WHOOP 5.0 frames from `Packages/WhoopProtocol/Tests/.../Whoop5HistoricalTests.swift`; the second
 HISTORY_END and the HISTORY_COMPLETE are those frames with the trim / meta-type byte changed and CRCs
-recomputed), `tools/linux-typecheck/`.
+recomputed), `tools/linux-typecheck/`. `LiveState.hrSession` / `noteSessionGap` (Live graph session buffer) are
+noop-lite additions inside the upstream `LiveState.swift`.

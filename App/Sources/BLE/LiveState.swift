@@ -53,7 +53,10 @@ public final class LiveState: ObservableObject {
     /// radio-off / connect-fail / disconnect). Twin of the Android LiveState.streamingLiveHR.
     @Published public var streamingLiveHR: Bool = false
     @Published public var heartRate: Int? = nil {
-        didSet { if let bpm = heartRate, bpm != oldValue { noteHeartRateForChart(bpm) } }
+        didSet {
+            if let bpm = heartRate, bpm != oldValue { noteHeartRateForChart(bpm) }
+            if heartRate == nil, oldValue != nil { noteSessionGap() }  // noop-lite: Squeezed range
+        }
     }
     /// Whether the heavy R10/R11 realtime burst is currently armed (the "live feed"). Tracks the
     /// realtime INTENT (startRealtime/stopRealtime), NOT `heartRate` — the lightweight 0x2A37 profile
@@ -84,6 +87,9 @@ public final class LiveState: ObservableObject {
     /// (the Live screen's longest range, 10 minutes).
     @Published public private(set) var hrRecent: [LiveMetrics.HRPoint] = []
     public static let hrRecentWindow: TimeInterval = 600
+    /// noop-lite: this launch's heart rate at 1 Hz (capped at `SessionHR.capSeconds`) for the Live
+    /// graph's ranges, the Squeezed range needing the whole session. Memory only, empty at launch.
+    @Published private(set) var hrSession: [SessionHR.Sample] = []
     /// Settings line for the last Broadcast HR write (nil until one ran this launch).
     @Published public var broadcastHrStatus: String? = nil
 
@@ -108,6 +114,13 @@ public final class LiveState: ObservableObject {
     /// Append the live heart rate to the chart buffer (called whenever `heartRate` gets a new value).
     func noteHeartRateForChart(_ bpm: Int, now: Date = Date()) {
         hrRecent = LiveMetrics.appending(LiveMetrics.HRPoint(at: now, bpm: bpm), to: hrRecent, window: Self.hrRecentWindow)
+        hrSession = SessionHR.appending(SessionHR.Sample(at: now, bpm: bpm), to: hrSession)
+    }
+
+    /// Readings stopped: mark the gap so the Live graph doesn't draw across it.
+    func noteSessionGap(now: Date = Date()) {
+        guard hrSession.last?.bpm != nil else { return }
+        hrSession = SessionHR.appending(SessionHR.Sample(at: now, bpm: nil), to: hrSession)
     }
     /// The WHOOP strap's last reported charge. NOT the active device's.
     ///

@@ -141,13 +141,13 @@ final class GlanceLogicTests: XCTestCase {
 
     // MARK: Live
 
-    func testLiveRangesWindowPoints() {
-        let now = Date(timeIntervalSince1970: 10_000)
-        let pts = [700.0, 400, 200, 0].map { LiveMetrics.HRPoint(at: now.addingTimeInterval(-$0), bpm: 60) }
-        XCTAssertEqual(LiveRange.fiveMinutes.axis.visible(pts, now: now).count, 2)
-        XCTAssertEqual(LiveRange.tenMinutes.axis.visible(pts, now: now).count, 3)
-        XCTAssertEqual(LiveRange.tenMinutes.axis.domain(now: now).lowerBound, now.addingTimeInterval(-600))
-        XCTAssertGreaterThanOrEqual(LiveState.hrRecentWindow, 600, "the buffer must cover the longest range")
+    func testLiveRangesAndMotionText() {
+        var five = LiveRange.fiveMinutes.makeAxis()
+        let values: [Double?] = Array(repeating: 60, count: 700)
+        XCTAssertEqual(five.plot(values, widthPt: 346)?.windowSeconds, 300)
+        var ten = LiveRange.tenMinutes.makeAxis()
+        XCTAssertEqual(ten.plot(values, widthPt: 346)?.windowSeconds, 600)
+        XCTAssertGreaterThanOrEqual(LiveState.hrRecentWindow, 600)
         XCTAssertEqual(MotionText.label(0.01), "Still")
         XCTAssertEqual(MotionText.label(nil), "--")
     }
