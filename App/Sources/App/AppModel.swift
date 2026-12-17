@@ -42,6 +42,8 @@ final class AppModel: ObservableObject {
     let repo: Repository
     /// Workout recording (Phase 1) and the Strap test's double-tap delay test.
     let workout: WorkoutRecorder
+    /// Lock Screen / Dynamic Island banner while a workout records.
+    let workoutLiveActivity: WorkoutLiveActivityController
     let doubleTapTest: DoubleTapTest
     private let doubleTapNotifier: DoubleTapNotifier
 
@@ -139,6 +141,7 @@ final class AppModel: ObservableObject {
             appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
             setRealtime: { ble.setWorkoutWantsRealtime($0) }, buzz: { ble.buzzStrap(loops: $0, source: "Workout") },
             requestSync: { ble.syncNow() }, log: log)
+        self.workoutLiveActivity = WorkoutLiveActivityController(log: log)
         self.doubleTapTest = DoubleTapTest(defaults: d)
         self.doubleTapNotifier = DoubleTapNotifier(log: log)
         // Continuous sync is the baseline: hold the live stream open from launch (didSet doesn't run in init).
@@ -151,10 +154,20 @@ final class AppModel: ObservableObject {
             self.repo.deviceId = self.ble.deviceId
             Task { await self.repo.refresh() }
             self.workout.attach(store: store)
-            Task { await self.workout.resume(now: Date()) }   // a workout the app was killed in
+            Task {   // a workout the app was killed in
+                await self.workout.resume(now: Date())
+                if self.workout.active == nil { self.workoutLiveActivity.endLeftovers() }
+            }
         }.store(in: &cancellables)
         // Live HR drives the workout's max / rest timer; BLE notifications wake the app, so this also runs locked.
         live.$heartRate.sink { [weak self] bpm in self?.workout.tick(now: Date(), bpm: bpm) }.store(in: &cancellables)
+        // Live Activity follows the recorder; iOS starts it only in the foreground (`enterLiveMode`).
+        workout.$active.dropFirst().sink { [weak self] state in
+            guard let self else { return }
+            guard let state else { return self.workoutLiveActivity.end() }
+            self.workoutLiveActivity.start(activity: state.activity, startedAt: state.startedAt, bpm: self.workout.currentBpm)
+        }.store(in: &cancellables)
+        workout.$currentBpm.sink { [weak self] bpm in self?.workoutLiveActivity.update(bpm: bpm) }.store(in: &cancellables)
         // #1303: the strap can re-key onto its serial identity; the read side follows it.
         ble.onSerialIdentityAdopted = { [weak self] serialId in
             guard let self else { return }
@@ -241,6 +254,9 @@ final class AppModel: ObservableObject {
         appActive = true
         ble.startRealtime()
         if liveMotion { ble.startLiveMotion() }
+        if let state = workout.active {
+            workoutLiveActivity.ensureRunning(activity: state.activity, startedAt: state.startedAt, bpm: workout.currentBpm)
+        }
         debugLogger?.record(.state, "live mode on (motion \(liveMotion ? "on" : "off"))")
     }
 

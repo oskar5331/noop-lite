@@ -32,6 +32,8 @@ included:
   - App/Sources/Data/LivePlot.swift
   - App/Sources/App/GlanceLogic.swift
   - App/Sources/Workout
+  - App/Widgets
+  - App/Shared
   - App/Sources/App/DoubleTapNotifier.swift
   - AppTests/Support
   - AppTests/FakeStrapTests.swift
@@ -48,12 +50,14 @@ included:
   - AppTests/WorkoutSetupTests.swift
   - AppTests/RestTimerTests.swift
   - AppTests/ActiveWorkoutStateTests.swift
+  - AppTests/WorkoutTextTests.swift
   - AppTests/WorkoutFactsTests.swift
   - AppTests/DoubleTapDelayTests.swift
   - AppTests/WorkoutRecentsTests.swift
   - AppTests/WorkoutRealtimeTests.swift
   - AppTests/WorkoutRecorderTests.swift
   - AppTests/DoubleTapTestTests.swift
+  - AppTests/LiveActivityUpdatePolicyTests.swift
   - Packages/DebugLog/Sources
   - Packages/DebugLog/Tests
 

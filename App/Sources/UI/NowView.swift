@@ -8,10 +8,11 @@ struct NowView: View {
     @EnvironmentObject private var repo: Repository
     let onSettings: () -> Void
     let onLive: () -> Void
+    let workoutActions: WorkoutLauncher.Actions
 
     var body: some View {
         VStack(spacing: 0) {
-            StatusLine(onSettings: onSettings) { status }
+            StatusLine(onSettings: onSettings) { StrapStatusItems() }
             Spacer(minLength: ThemeSpace.s3)
             VStack(spacing: ThemeSpace.s6) {
                 TrackerRing(fraction: model.ringTracker == .none ? nil : ringState.fraction,
@@ -23,24 +24,15 @@ struct NowView: View {
                         .foregroundStyle(theme.inkMuted)
                         .monospacedDigit()
                 }
-                tiles
+                VStack(spacing: ThemeSpace.s4) {
+                    tiles
+                    WorkoutLauncher(workout: model.workout, actions: workoutActions)
+                }
             }
             .padding(.horizontal, ThemeSpace.s5)
             Spacer(minLength: ThemeSpace.s3)
         }
         .task { await repo.refreshCoverage() }
-    }
-
-    @ViewBuilder private var status: some View {
-        StatusDot(color: live.connectionStatusIsActive ? theme.accent
-                  : (live.connectionStatusIsIdle ? theme.warning : theme.inkFaint))
-        Text("WHOOP 5.0 · \(GlanceText.link(connected: live.connected, encryptedBond: live.encryptedBond))")
-        if let pct = live.batteryPct {
-            StatusSeparator()
-            Image(systemName: live.charging == true ? "battery.100percent.bolt" : GlanceText.batterySymbol(pct))
-                .font(.system(size: ComponentMetrics.statusGlyph))
-            Text("\(Int(pct.rounded()))%").monospacedDigit()
-        }
     }
 
     private var ringState: (fraction: Double, caption: String?) {
