@@ -28,6 +28,7 @@ final class AppModel: ObservableObject {
     static let alarmEnabledKey = "noopLite.alarmEnabled"
     static let alarmMinutesKey = "noopLite.alarmMinutes"
     static let experimentsEnabledKey = "noopLite.experimentsEnabled"
+    static let slotTestActiveUntilKey = "noopLite.slotTestActiveUntil"
     static let continuousSyncKey = "noopLite.continuousSync"
     static let liveMotionKey = "noopLite.liveMotion"
     static let broadcastHrKey = "noopLite.broadcastHr"
@@ -51,6 +52,13 @@ final class AppModel: ObservableObject {
     @Published var experimentsEnabled: Bool {
         didSet { UserDefaults.standard.set(experimentsEnabled, forKey: Self.experimentsEnabledKey) }
     }
+    /// While in the future, an Alarm slots test owns the strap's alarm slots: `applySmartAlarm` must not
+    /// disable or re-arm (it would wipe the test slots). Persisted so a relaunch honours it too.
+    @Published var slotTestActiveUntil: Date? = UserDefaults.standard.object(forKey: AppModel.slotTestActiveUntilKey) as? Date {
+        didSet { UserDefaults.standard.set(slotTestActiveUntil, forKey: Self.slotTestActiveUntilKey) }
+    }
+    /// Fires at the slot test's end time to put the daily alarm back if the user never taps End test.
+    var slotTestEndTimer: Timer?
     /// Continuous sync (the baseline): live heart rate + beat-to-beat stay on in the background too, so
     /// every beat is banked, and history is pulled every 5 minutes. On by default.
     @Published var continuousSync: Bool {
@@ -202,6 +210,10 @@ final class AppModel: ObservableObject {
     /// Arm (or disarm) the strap's firmware alarm from the current settings. Upstream `applySmartAlarm`
     /// minus weekday sets, per-day overrides and the backup phone notification.
     func applySmartAlarm() {
+        if AlarmSlotTestPlan.isActive(until: slotTestActiveUntil, now: Date()) {
+            live.append(log: Self.stamped("Alarm: daily alarm not applied, an alarm slot test is running"))
+            return
+        }
         guard alarmEnabled else {
             ble.disableStrapAlarm()
             return

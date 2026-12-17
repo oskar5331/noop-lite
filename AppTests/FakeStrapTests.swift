@@ -96,4 +96,49 @@ final class FakeStrapTests: XCTestCase {
         XCTAssertEqual(Set(hr.map(\.ts)).count, hr.count, "re-sent records must not duplicate rows")
         XCTAssertGreaterThanOrEqual(hr.count, 3)
     }
+
+    func testSixSlotsPlanArmsEverySlotAfterADisableAll() async throws {
+        let frames = try await armSlotTest(.sixSlots)
+        XCTAssertEqual(frames.map { $0[12] }, [1, 2, 3, 4, 5, 6])
+    }
+
+    func testPatternsPlanSendsTheCrescendoByteOnlyForSlot3() async throws {
+        let frames = try await armSlotTest(.patterns)
+        XCTAssertEqual(frames.map { $0[12] }, [2, 3, 4, 5])
+        let crescendoOffset = Self.payloadStart + 20
+        XCTAssertEqual(frames[1][crescendoOffset], AlarmPayload.alarmCrescendoOn)
+    }
+
+    // Frame = 8-byte header + [type, seq, cmd] + payload (+ pad), so the payload starts at byte 11.
+    private static let payloadStart = 11
+
+    /// Sends disable-all then every step of `kind`'s plan through a FakeStrap; asserts the exact frames and
+    /// returns the SET_ALARM_TIME frames in send order.
+    private func armSlotTest(_ kind: AlarmSlotTestKind) async throws -> [[UInt8]] {
+        let (ble, _, _) = try await makeManager()
+        let strap = FakeStrap(offload: [])
+        strap.attach(to: ble)
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC") ?? .current
+        let plan = AlarmSlotTestPlan.make(kind, now: Date(timeIntervalSince1970: 1_700_000_037), calendar: utc)
+
+        ble.disableStrapAlarm()
+        for step in plan.steps {
+            ble.armStrapAlarmSlot(step.slotId, at: step.fireAt, pattern: step.pattern, label: step.label)
+        }
+
+        let alarm = zip(strap.commandNames, strap.written).filter { $0.0.contains("ALARM") }
+        XCTAssertEqual(alarm.count, 1 + plan.steps.count)
+        XCTAssertTrue(alarm[0].0.contains("DISABLE"), "disable-all must come first")
+        let disable = AlarmPayload.disableRev2()
+        XCTAssertEqual(Array(alarm[0].1[Self.payloadStart..<(Self.payloadStart + disable.count)]), disable)
+        let frames = alarm.dropFirst().filter { $0.0.contains("SET_ALARM") }.map(\.1)
+        XCTAssertEqual(frames.count, plan.steps.count)
+        for (step, frame) in zip(plan.steps, frames) {
+            let expected = AlarmPayload.setAlarmRev4(wakeEpochMs: Int64(step.fireAt.timeIntervalSince1970) * 1000,
+                                                     alarmId: step.slotId, pattern: step.pattern)
+            XCTAssertEqual(Array(frame[Self.payloadStart..<(Self.payloadStart + expected.count)]), expected)
+        }
+        return frames
+    }
 }

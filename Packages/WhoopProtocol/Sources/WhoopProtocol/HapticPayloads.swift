@@ -46,7 +46,7 @@ public enum MaverickHaptics {
 }
 
 public enum AlarmPayload {
-    /// SET_ALARM_TIME (cmd 66) REVISION_4 body — 20 bytes; the strap arms its own RTC and fires the
+    /// SET_ALARM_TIME (cmd 66) REVISION_4 body — 20 bytes, or 21 with crescendo; the strap arms its own RTC and fires the
     /// wake haptic itself (a strap-driven wake event) even with the Mac asleep. Wire layout,
     /// confirmed against captured frames:
     /// ```
@@ -54,23 +54,74 @@ public enum AlarmPayload {
     ///   [1]      alarmId
     ///   [2..5]   u32 LE epoch seconds
     ///   [6..7]   u16 LE subseconds = (ms % 1000) * 32768 / 1000   (1/32768-s fixed point)
-    ///   [8..19]  haptic pattern: 8 effects + u16 LE loopControl(0) + overallLoop(7) + duration(30)
+    ///   [8..19]  haptic pattern: 8 effects + u16 LE loopControl(0) + overallLoop + duration
+    ///   [20]     crescendo = 1, only when the pattern asks for it (absent = the 20-byte form)
     /// ```
-    public static func setAlarmRev4(wakeEpochMs: Int64, alarmId: UInt8 = 1) -> [UInt8] {
+    /// overallLoop comes from the pattern, capped at `alarmMaxRepeats`; duration is always
+    /// `alarmDurationSeconds`. The default `.standard` pattern gives the proven 47/152, 7, 30 s body.
+    public static func setAlarmRev4(wakeEpochMs: Int64, alarmId: UInt8 = 1,
+                                    pattern: AlarmHapticPattern = .standard) -> [UInt8] {
         // Clamp rather than trap (matches armStrapAlarm's WHOOP4 posture for absurd dates).
         let seconds = UInt32(clamping: wakeEpochMs / 1000)
         let subseconds = UInt16(clamping: (max(0, wakeEpochMs % 1000) * 32768) / 1000)
-        return [0x04, alarmId,
-                UInt8(seconds & 0xFF), UInt8((seconds >> 8) & 0xFF),
-                UInt8((seconds >> 16) & 0xFF), UInt8((seconds >> 24) & 0xFF),
-                UInt8(subseconds & 0xFF), UInt8((subseconds >> 8) & 0xFF)]
-            + waveformEffects
-            + [0x00, 0x00, 0x07, 30]   // loopControl u16 LE, overallLoop=7, duration=30 s
+        let id = min(max(alarmId, alarmIdRange.lowerBound), alarmIdRange.upperBound)
+        var effects = pattern.effects.prefix(effectCount).map { alarmEffectAllowlist.contains($0) ? $0 : 0 }
+        effects += [UInt8](repeating: 0, count: effectCount - effects.count)
+        let repeats = min(pattern.repeats, alarmMaxRepeats)
+        var body: [UInt8] = [0x04, id,
+                             UInt8(seconds & 0xFF), UInt8((seconds >> 8) & 0xFF),
+                             UInt8((seconds >> 16) & 0xFF), UInt8((seconds >> 24) & 0xFF),
+                             UInt8(subseconds & 0xFF), UInt8((subseconds >> 8) & 0xFF)]
+            + effects
+            + [0x00, 0x00, repeats, alarmDurationSeconds]   // loopControl u16 LE, overallLoop, duration
+        if pattern.crescendo { body.append(alarmCrescendoOn) }
+        return body
     }
+
+    /// Valid 5/MG alarm slot IDs; anything else is clamped into this range by the encoder.
+    public static let alarmIdRange: ClosedRange<UInt8> = 1...6
+    /// Effect bytes the encoder passes through; every other value is written as 0.
+    public static let alarmEffectAllowlist: Set<UInt8> = [0, 47, 152]
+    /// Largest overall repeat count the encoder writes.
+    public static let alarmMaxRepeats: UInt8 = 7
+    /// Alarm duration the encoder always writes (valid 30...120 s when repeats == 7).
+    public static let alarmDurationSeconds: UInt8 = 30
+    /// Value of the optional offset-20 crescendo byte when crescendo is on.
+    public static let alarmCrescendoOn: UInt8 = 1
+    /// Number of waveform effect slots in the body.
+    static let effectCount = 8
 
     /// DISABLE_ALARM (cmd 69) REVISION_2 body `[0x02, 0xFF]` (the 5/MG form).
     public static func disableRev2() -> [UInt8] { [0x02, 0xFF] }
 
     /// RUN_ALARM (cmd 68) REVISION_2 body `[0x02, alarmId]` — fire the stored alarm now.
     public static func runAlarmRev2(alarmId: UInt8 = 1) -> [UInt8] { [0x02, alarmId] }
+}
+
+/// A 5/MG alarm haptic pattern: 8 waveform effects, overall repeats and the crescendo flag. Duration is
+/// not a field: the encoder always writes `AlarmPayload.alarmDurationSeconds`. The encoder enforces the
+/// caps (effects allowlist, repeats 0...7), so an out-of-range value here cannot reach the wire.
+public struct AlarmHapticPattern: Equatable, Sendable {
+    public let name: String
+    public let effects: [UInt8]
+    public let repeats: UInt8
+    public let crescendo: Bool
+
+    public init(name: String, effects: [UInt8], repeats: UInt8, crescendo: Bool = false) {
+        self.name = name
+        self.effects = effects
+        self.repeats = repeats
+        self.crescendo = crescendo
+    }
+
+    /// The proven daily-alarm pattern (effects 47/152, repeats 7).
+    public static let standard = AlarmHapticPattern(name: "standard", effects: [47, 152, 0, 0, 0, 0, 0, 0],
+                                                    repeats: 7)
+    public static let standardCrescendo = AlarmHapticPattern(name: "standard+crescendo",
+                                                             effects: [47, 152, 0, 0, 0, 0, 0, 0],
+                                                             repeats: 7, crescendo: true)
+    public static let tripleBuzz = AlarmHapticPattern(name: "triple buzz", effects: [47, 47, 47, 0, 0, 0, 0, 0],
+                                                      repeats: 2)
+    public static let effect152 = AlarmHapticPattern(name: "effect 152", effects: [152, 0, 0, 0, 0, 0, 0, 0],
+                                                     repeats: 2)
 }

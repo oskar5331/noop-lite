@@ -20,6 +20,7 @@ included:
   - App/Sources/Debug
   - App/Sources/App/NoopLiteApp.swift
   - App/Sources/App/StrapProbe.swift
+  - App/Sources/App/AlarmSlotTest.swift
   - App/Sources/BLE/StrapTransport.swift
   - App/Sources/BLE/StreamDiagnostics.swift
   - App/Sources/Data/NightMetrics.swift
@@ -28,6 +29,8 @@ included:
   - App/Sources/Data/HRCoverage.swift
   - AppTests/Support
   - AppTests/FakeStrapTests.swift
+  - AppTests/AlarmSlotTestTests.swift
+  - AppTests/StrapProbeTests.swift
   - AppTests/NightMetricsTests.swift
   - AppTests/RepositoryTests.swift
   - AppTests/ContinuousSyncTests.swift
