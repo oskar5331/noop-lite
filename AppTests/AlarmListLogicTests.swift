@@ -130,24 +130,32 @@ final class AlarmListLogicTests: XCTestCase {
 
     // MARK: Transition
 
-    /// Always returns the same value, so the pick is predictable.
-    private struct FixedGenerator: RandomNumberGenerator {
-        var value: UInt64
-        mutating func next() -> UInt64 { value }
+    /// Seeded SplitMix64: predictable, but never a constant stream. A generator that always returns the same
+    /// value can loop forever in `randomElement`'s rejection sampling (it hung the iOS test run).
+    private struct SeededGenerator: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return z ^ (z >> 31)
+        }
     }
 
     func testTransitionNeverRepeatsAndCoversAll() {
         var seen = Set<Int>()
         for seed in UInt64(0)..<40 {
-            var generator = FixedGenerator(value: seed &* 0x9E37_79B9_7F4A_7C15)
+            var generator = SeededGenerator(state: seed)
             let pick = AlarmHeroTransition.random(avoiding: .flip, using: &generator)
             XCTAssertNotEqual(pick, .flip)
             if let index = AlarmHeroTransition.allCases.firstIndex(of: pick) { seen.insert(index) }
         }
         XCTAssertEqual(AlarmHeroTransition.allCases.count, 5)
         XCTAssertGreaterThanOrEqual(seen.count, 2)
-        var generator = FixedGenerator(value: 0)
-        XCTAssertEqual(AlarmHeroTransition.random(avoiding: nil, using: &generator), AlarmHeroTransition.random(avoiding: nil, using: &generator))
+        var first = SeededGenerator(state: 7), second = SeededGenerator(state: 7)
+        XCTAssertEqual(AlarmHeroTransition.random(avoiding: nil, using: &first),
+                       AlarmHeroTransition.random(avoiding: nil, using: &second))
     }
 
     // MARK: Draft
