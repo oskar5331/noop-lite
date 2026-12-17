@@ -37,9 +37,9 @@ final class AlarmPatternTests: XCTestCase {
     }
 
     func testEffectsOutsideTheAllowlistBecomeZero() {
-        XCTAssertEqual(AlarmPayload.alarmEffectAllowlist, [0, 47, 152])
-        let p = AlarmHapticPattern(name: "x", effects: [47, 1, 152, 251, 255, 48, 151, 0], repeats: 1)
-        XCTAssertEqual(Array(body(p)[8..<16]), [47, 0, 152, 0, 0, 0, 0, 0])
+        XCTAssertEqual(AlarmPayload.alarmEffectAllowlist, HapticStepEncoder.allowedBytes)
+        let p = AlarmHapticPattern(name: "x", effects: [47, 118, 124, 128, 252, 255, 152, 251], repeats: 1)
+        XCTAssertEqual(Array(body(p)[8..<16]), [47, 0, 0, 0, 0, 0, 152, 251])
     }
 
     func testShortAndLongEffectListsAreNormalisedToEight() {

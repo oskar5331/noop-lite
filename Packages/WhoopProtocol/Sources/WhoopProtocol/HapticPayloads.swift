@@ -81,7 +81,8 @@ public enum AlarmPayload {
     /// Valid 5/MG alarm slot IDs; anything else is clamped into this range by the encoder.
     public static let alarmIdRange: ClosedRange<UInt8> = 1...6
     /// Effect bytes the encoder passes through; every other value is written as 0.
-    public static let alarmEffectAllowlist: Set<UInt8> = [0, 47, 152]
+    /// Same set as `HapticStepEncoder`: 0, 1...123 except 118, 129...251 (the strap rejects > 251).
+    public static let alarmEffectAllowlist: Set<UInt8> = HapticStepEncoder.allowedBytes
     /// Largest overall repeat count the encoder writes.
     public static let alarmMaxRepeats: UInt8 = 7
     /// Alarm duration the encoder always writes (valid 30...120 s when repeats == 7).
