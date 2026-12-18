@@ -38,7 +38,7 @@ final class BatteryAlerts {
         }
         if r.fireFull && fullOn {
             center.add(identifier: Self.fullIdentifier, title: "Strap fully charged",
-                       body: "Ready to wear.", at: now)
+                       body: "You can take the battery pack off.", at: now)
             log("Battery alert: strap charged (\(pct)%)")
         }
         if r.fireLow && lowOn {
