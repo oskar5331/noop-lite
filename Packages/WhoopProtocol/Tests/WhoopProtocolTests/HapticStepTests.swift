@@ -111,4 +111,10 @@ final class HapticStepTests: XCTestCase {
         XCTAssertTrue(HapticStepEncoder.isEmpty([.effect(118)]))
         XCTAssertFalse(HapticStepEncoder.isEmpty([.pause(ms: 240)]))
     }
+
+    func testShortBuzzIsTheCanonicalEffectWithoutItsTrailingPause() {
+        XCTAssertEqual(MaverickHaptics.customBuzz(steps: MaverickHaptics.shortBuzzSteps),
+                       [0x01, 47, 0, 0, 0, 0, 0, 0, 0, 0x00, 0x00, 0x00])
+        XCTAssertEqual(Array(MaverickHaptics.notificationBuzz(loops: 1)[1...2]), [47, 152], "full buzz keeps the pause")
+    }
 }

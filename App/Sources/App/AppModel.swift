@@ -152,6 +152,7 @@ final class AppModel: ObservableObject {
             store: nil, defaults: d, deviceId: { ble.deviceId },
             appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
             setRealtime: { ble.setWorkoutWantsRealtime($0) }, buzz: { ble.buzzStrap(loops: $0, source: "Workout") },
+            shortBuzz: { ble.playCustomHaptic(MaverickHaptics.shortBuzzSteps, source: "Workout") },
             requestSync: { ble.syncNow() }, log: log)
         self.workoutLiveActivity = WorkoutLiveActivityController(log: log)
         self.doubleTapTest = DoubleTapTest(defaults: d)

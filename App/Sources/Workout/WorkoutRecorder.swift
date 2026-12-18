@@ -39,6 +39,8 @@ final class WorkoutRecorder: ObservableObject {
     private let appVersion: String?
     private let setRealtime: (Bool) -> Void
     private let buzz: (Int) -> Void
+    /// One short buzz for the rest countdown's warn cues (see `MaverickHaptics.shortBuzzSteps`).
+    private let shortBuzz: () -> Void
     private let requestSync: () -> Void
     private let log: (String) -> Void
     /// Set while a start is awaiting the store, so a double tap on Start cannot open two workouts.
@@ -48,6 +50,7 @@ final class WorkoutRecorder: ObservableObject {
 
     init(store: WhoopStore?, defaults: UserDefaults, deviceId: @escaping () -> String, appVersion: String? = nil,
          setRealtime: @escaping (Bool) -> Void, buzz: @escaping (Int) -> Void,
+         shortBuzz: @escaping () -> Void = {},
          requestSync: @escaping () -> Void, log: @escaping (String) -> Void) {
         self.store = store
         self.defaults = defaults
@@ -55,6 +58,7 @@ final class WorkoutRecorder: ObservableObject {
         self.appVersion = appVersion
         self.setRealtime = setRealtime
         self.buzz = buzz
+        self.shortBuzz = shortBuzz
         self.requestSync = requestSync
         self.log = log
     }
@@ -139,9 +143,15 @@ final class WorkoutRecorder: ObservableObject {
         if restRemaining != remaining { restRemaining = remaining }   // publishes once a second at most
         if let cue = state.restTimer.nextCue(now: now) {
             update(state, now: now)
-            let pulses = Self.cappedPulses(cue.pulses)
-            buzz(pulses)
-            log("Workout: rest cue \(cue.remainingSeconds) s, buzz x\(pulses)")
+            if cue.pulses == RestCueSchedule.warnPulses {
+                // Warn cues are 1 s apart near the end: a short buzz is done before the next one arrives.
+                shortBuzz()
+                log("Workout: rest cue \(cue.remainingSeconds) s, short buzz")
+            } else {
+                let pulses = Self.cappedPulses(cue.pulses)
+                buzz(pulses)
+                log("Workout: rest cue \(cue.remainingSeconds) s, buzz x\(pulses)")
+            }
         }
     }
 

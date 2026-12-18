@@ -4237,15 +4237,16 @@ public final class BLEManager: NSObject, ObservableObject {
 
     /// noop-lite Strap test (Effects): plays a custom waveform row on a 5/MG as one acked cmd-0x13 write.
     /// Body and caps live in `MaverickHaptics.customBuzz`; `send` can't carry custom effects.
-    func playCustomHaptic(_ steps: [HapticStep], plays: Int = 1) {
+    /// `source` prefixes the log line ("Probe" for the Effect explorer, "Workout" for the rest countdown).
+    func playCustomHaptic(_ steps: [HapticStep], plays: Int = 1, source: String = "Probe") {
         guard selectedModel.deviceFamily == .whoop5, state.connected, let writeFrame = commandWriter() else {
-            log("Probe: effect play skipped, needs a connected 5/MG")
+            log("\(source): effect play skipped, needs a connected 5/MG")
             return
         }
         seq = seq &+ 1
         writeFrame(puffinCommandFrame(cmd: MaverickHaptics.runHapticPatternCommand, seq: seq,
                                       payload: MaverickHaptics.customBuzz(steps: steps, plays: plays)), .withResponse)
-        log("Probe: effect play \(HapticStepEncoder.describe(MaverickHaptics.playedSteps(steps, plays: plays))) x\(MaverickHaptics.clampedPlays(plays))")
+        log("\(source): effect play \(HapticStepEncoder.describe(MaverickHaptics.playedSteps(steps, plays: plays))) x\(MaverickHaptics.clampedPlays(plays))")
     }
 
     /// noop-lite Strap test: the production Restart (REBOOT_STRAP 29, empty body, acked), as upstream's
