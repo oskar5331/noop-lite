@@ -22,6 +22,7 @@ included:
   - App/Sources/App/StrapProbe.swift
   - App/Sources/App/AlarmSlotTest.swift
   - App/Sources/BLE/StrapTransport.swift
+  - App/Sources/BLE/StandardHRPause.swift
   - App/Sources/BLE/StreamDiagnostics.swift
   - App/Sources/Data/NightMetrics.swift
   - App/Sources/Data/Repository.swift
@@ -46,6 +47,7 @@ included:
   - App/Sources/App/TestCardIntent.swift
   - AppTests/TestCardPlanTests.swift
   - AppTests/BackgroundSyncTests.swift
+  - AppTests/StandardHRPauseTests.swift
   - App/Sources/App/AlarmBook.swift
   - App/Sources/App/AlarmRefresh.swift
   - App/Sources/App/AlarmMirror.swift
