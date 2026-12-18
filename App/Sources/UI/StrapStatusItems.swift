@@ -18,9 +18,10 @@ struct StrapStatusItems: View {
                     Text("WHOOP 5.0 · \(GlanceText.link(connected: live.connected, encryptedBond: live.encryptedBond))")
                     if let pct = live.batteryPct {
                         StatusSeparator()
+                        // Percent first, icon after it, charging or not (Oskar, 2026-12-18: one pattern).
+                        Text("\(Int(pct.rounded()))%").monospacedDigit()
                         Image(systemName: live.charging == true ? "battery.100percent.bolt" : GlanceText.batterySymbol(pct))
                             .font(.system(size: ComponentMetrics.statusGlyph))
-                        Text("\(Int(pct.rounded()))%").monospacedDigit()
                     }
                 }
             }
