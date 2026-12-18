@@ -223,7 +223,12 @@ final class AppModel: ObservableObject {
         ble.setKeepRealtimeForData(continuousSync)
         // Strap-off reminder: live wrist changes, banked ones caught up from history, and charging.
         live.onWristChange = { [weak self] on in self?.strapOffReminder.wrist(on: on, at: Date()) }
-        live.onBankedWristEvent = { [weak self] on, at in self?.strapOffReminder.bankedWrist(on: on, at: at, now: Date()) }
+        live.onBankedWristEvent = { [weak self] on, at in self?.strapOffReminder.bankedWrist(on: on, at: at) }
+        live.$lastSyncedAt.dropFirst().removeDuplicates().sink { [weak self] _ in
+            guard let self, let worn = self.strapOffReminder.historySyncCompleted(now: Date()) else { return }
+            // The live wrist handler fires only on a change of `worn`; keep it in step with what history showed.
+            self.live.worn = worn
+        }.store(in: &cancellables)
         live.$charging.removeDuplicates().sink { [weak self] value in
             self?.strapOffReminder.charging(value, at: Date())
         }.store(in: &cancellables)

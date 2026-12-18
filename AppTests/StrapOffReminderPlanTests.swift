@@ -8,7 +8,7 @@ final class StrapOffReminderPlanTests: XCTestCase {
     func testOffSchedulesAfterTheDelay() {
         var plan = StrapOffReminderPlan()
         plan.wrist(on: false, at: at(0))
-        XCTAssertEqual(plan.decide(enabled: true, delayMinutes: 10, now: at(0)), .schedule(fireAt: at(10)))
+        XCTAssertEqual(plan.decide(enabled: true, delayMinutes: 10, now: at(0)), .schedule(fireAt: at(10), episodeStart: at(0)))
     }
 
     func testBackOnCancels() {
@@ -22,7 +22,7 @@ final class StrapOffReminderPlanTests: XCTestCase {
         var plan = StrapOffReminderPlan()
         plan.wrist(on: false, at: at(0))
         plan.wrist(on: false, at: at(3))
-        XCTAssertEqual(plan.decide(enabled: true, delayMinutes: 10, now: at(3)), .schedule(fireAt: at(10)))
+        XCTAssertEqual(plan.decide(enabled: true, delayMinutes: 10, now: at(3)), .schedule(fireAt: at(10), episodeStart: at(0)))
     }
 
     func testSwitchOffCancels() {
@@ -43,7 +43,7 @@ final class StrapOffReminderPlanTests: XCTestCase {
         plan.wrist(on: false, at: at(0))
         plan.charging(true, at: at(1))
         plan.charging(false, at: at(60))
-        XCTAssertEqual(plan.decide(enabled: true, delayMinutes: 10, now: at(60)), .schedule(fireAt: at(70)))
+        XCTAssertEqual(plan.decide(enabled: true, delayMinutes: 10, now: at(60)), .schedule(fireAt: at(70), episodeStart: at(60)))
     }
 
     func testUnknownChargingChangesNothing() {
@@ -56,29 +56,36 @@ final class StrapOffReminderPlanTests: XCTestCase {
 
     func testMissedOffCaughtUpFromHistoryUsesTheRealTime() {
         var plan = StrapOffReminderPlan()
-        plan.bankedWrist(on: false, at: at(0), lastKnownChange: nil)
-        XCTAssertEqual(plan.decide(enabled: true, delayMinutes: 10, now: at(3)), .schedule(fireAt: at(10)))
+        plan.bankedWrist(on: false, at: at(0), lastKnownChange: nil, now: at(3))
+        XCTAssertEqual(plan.decide(enabled: true, delayMinutes: 10, now: at(3)), .schedule(fireAt: at(10), episodeStart: at(0)))
     }
 
     func testOverdueCatchUpFiresSoon() {
         var plan = StrapOffReminderPlan()
-        plan.bankedWrist(on: false, at: at(0), lastKnownChange: nil)
+        plan.bankedWrist(on: false, at: at(0), lastKnownChange: nil, now: at(25))
         let now = at(25)
         XCTAssertEqual(plan.decide(enabled: true, delayMinutes: 10, now: now),
-                       .schedule(fireAt: now.addingTimeInterval(StrapOffReminderPlan.minimumLeadSeconds)))
+                       .schedule(fireAt: now.addingTimeInterval(StrapOffReminderPlan.minimumLeadSeconds),
+                                 episodeStart: at(0)))
     }
 
     func testOlderBankedEventCannotUndoANewerLiveOne() {
         var plan = StrapOffReminderPlan()
         plan.wrist(on: true, at: at(5))
-        plan.bankedWrist(on: false, at: at(2), lastKnownChange: at(5))
+        plan.bankedWrist(on: false, at: at(2), lastKnownChange: at(5), now: at(6))
         XCTAssertEqual(plan.decide(enabled: true, delayMinutes: 10, now: at(6)), .cancel)
+    }
+
+    func testVeryOldBankedOffIsIgnored() {
+        var plan = StrapOffReminderPlan()
+        XCTAssertFalse(plan.bankedWrist(on: false, at: at(0), lastKnownChange: nil, now: at(180)))
+        XCTAssertEqual(plan.decide(enabled: true, delayMinutes: 10, now: at(180)), .cancel)
     }
 
     func testMissedOnCaughtUpFromHistoryCancels() {
         var plan = StrapOffReminderPlan()
         plan.wrist(on: false, at: at(0))
-        plan.bankedWrist(on: true, at: at(4), lastKnownChange: at(0))
+        plan.bankedWrist(on: true, at: at(4), lastKnownChange: at(0), now: at(8))
         XCTAssertEqual(plan.decide(enabled: true, delayMinutes: 10, now: at(8)), .cancel)
     }
 }
@@ -114,6 +121,36 @@ final class StrapOffReminderTests: XCTestCase {
         let reminder = StrapOffReminder(center: center, settings: { (false, 10) }, log: { _ in })
         reminder.wrist(on: false, at: t0)
         XCTAssertTrue(center.added.isEmpty)
+    }
+
+    func testOverdueReminderIsNotRepeatedOnRefresh() {
+        let center = FakeCenter()
+        let reminder = StrapOffReminder(center: center, settings: { (true, 10) }, log: { _ in })
+        reminder.wrist(on: false, at: t0)
+        reminder.refresh(now: t0.addingTimeInterval(1200))   // past due (already delivered)
+        reminder.charging(nil, at: t0.addingTimeInterval(1300))   // a disconnect
+        XCTAssertEqual(center.added.count, 1)
+    }
+
+    func testOnlyTheNewestBankedEventOfASyncIsApplied() {
+        let center = FakeCenter()
+        var lines: [String] = []
+        let reminder = StrapOffReminder(center: center, settings: { (true, 10) }, log: { lines.append($0) })
+        let now = t0.addingTimeInterval(3600)
+        reminder.bankedWrist(on: false, at: t0.addingTimeInterval(600))
+        reminder.bankedWrist(on: true, at: t0.addingTimeInterval(900))
+        XCTAssertEqual(reminder.historySyncCompleted(now: now), true)
+        XCTAssertTrue(center.added.isEmpty)
+        XCTAssertNil(reminder.historySyncCompleted(now: now))   // nothing pending any more
+        XCTAssertEqual(lines.count, 1, "\(lines)")
+    }
+
+    func testBankedOffSchedulesAfterTheSync() {
+        let center = FakeCenter()
+        let reminder = StrapOffReminder(center: center, settings: { (true, 10) }, log: { _ in })
+        reminder.bankedWrist(on: false, at: t0)
+        XCTAssertEqual(reminder.historySyncCompleted(now: t0.addingTimeInterval(120)), false)
+        XCTAssertEqual(center.added.first?.1, t0.addingTimeInterval(600))
     }
 
     func testDelayChangeReschedules() {

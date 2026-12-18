@@ -16,6 +16,11 @@ final class StrapOffReminder {
     /// The time of the newest wrist change seen, live or banked, so a replayed older one can't win.
     private var lastKnownChange: Date?
     private var scheduledFor: Date?
+    /// The off spell and delay the scheduled (or already delivered) reminder is for. The same spell is
+    /// never scheduled again, so an overdue reminder can't repeat on every reconnect or refresh.
+    private var scheduledKey: (episodeStart: Date, delayMinutes: Int)?
+    /// The newest banked wrist event of the current history sync, applied once the sync completes.
+    private var pendingBanked: (on: Bool, at: Date)?
     private let center: ReminderCenter
     private let settings: () -> (enabled: Bool, delayMinutes: Int)
     private let log: (String) -> Void
@@ -35,11 +40,25 @@ final class StrapOffReminder {
         refresh(now: time)
     }
 
-    func bankedWrist(on: Bool, at time: Date, now: Date) {
-        guard plan.bankedWrist(on: on, at: time, lastKnownChange: lastKnownChange) else { return }
-        lastKnownChange = time
-        log("Reminder: \(on ? "on" : "off")-wrist event caught up from history")
+    /// Collects a banked wrist event; only the newest of a sync is applied, in `historySyncCompleted`.
+    func bankedWrist(on: Bool, at time: Date) {
+        if let pending = pendingBanked, pending.at >= time { return }
+        pendingBanked = (on, time)
+    }
+
+    /// A history sync finished: apply its newest banked wrist event. Returns the wear state it set, so
+    /// the caller can bring the live state in line (a later live event then registers as a change).
+    @discardableResult
+    func historySyncCompleted(now: Date) -> Bool? {
+        guard let banked = pendingBanked else { return nil }
+        pendingBanked = nil
+        guard plan.bankedWrist(on: banked.on, at: banked.at, lastKnownChange: lastKnownChange, now: now) else {
+            return nil
+        }
+        lastKnownChange = banked.at
+        log("Reminder: \(banked.on ? "on" : "off")-wrist event caught up from history")
         refresh(now: now)
+        return banked.on
     }
 
     func charging(_ value: Bool?, at time: Date) {
@@ -59,17 +78,19 @@ final class StrapOffReminder {
     func refresh(now: Date) {
         let (enabled, delayMinutes) = settings()
         switch plan.decide(enabled: enabled, delayMinutes: delayMinutes, now: now) {
-        case .schedule(let fireAt):
-            guard scheduledFor != fireAt else { return }
+        case .schedule(let fireAt, let episodeStart):
+            if let key = scheduledKey, key.episodeStart == episodeStart, key.delayMinutes == delayMinutes { return }
             center.add(identifier: Self.identifier, title: Self.title,
                        body: Self.body(delayMinutes: delayMinutes), at: fireAt)
             scheduledFor = fireAt
+            scheduledKey = (episodeStart, delayMinutes)
             log("Reminder: strap off, scheduled in \(Int(fireAt.timeIntervalSince(now).rounded())) s "
                 + "(delay \(delayMinutes) min)")
         case .cancel:
             guard scheduledFor != nil else { return }
             center.remove(identifier: Self.identifier)
             scheduledFor = nil
+            scheduledKey = nil
             log("Reminder: strap off cancelled")
         }
     }

@@ -4494,8 +4494,8 @@ extension BLEManager: @preconcurrency CBCentralManagerDelegate {
                 radioStateErrorShown = true
                 state.bluetoothOff = true
                 // noop-lite: iOS sends no disconnect for this link; end it the normal way (`RadioOffLink`).
-                if let p = peripheral,
-                   RadioOffLink.mustEndLink(radioOff: true, connected: state.connected, peripheralKnown: true) {
+                if RadioOffLink.mustEndLink(radioOff: true, connected: state.connected, peripheralKnown: peripheral != nil),
+                   let p = peripheral {
                     log("Bluetooth off with the strap linked — ending the link")
                     centralManager(central, didDisconnectPeripheral: p, error: nil)
                 }

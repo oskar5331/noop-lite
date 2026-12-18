@@ -783,13 +783,14 @@ public final class FrameRouter {
         guard let ts = parsed.parsed["event_timestamp"]?.intValue, ts > 0 else { return }   // fail closed
         let age = now - ts
         guard abs(age) <= FrameRouter.liveGestureWindowSeconds else {
+            // noop-lite: a late wrist event moves no live state, but the strap-off reminder needs its time.
+            // Phone time (now - age), not the strap's RTC, so it compares with live events (upstream #72).
+            if age > 0, ev.hasPrefix("WRIST_ON") || ev.hasPrefix("WRIST_OFF") {
+                state.onBankedWristEvent?(ev.hasPrefix("WRIST_ON"), Date().addingTimeInterval(-TimeInterval(age)))
+            }
             // A recent double-tap reaching us through a sync gets a line, so a tap reported as "did not
             // register" can be checked: a live dispatch leaves "Double-tap → …" at that moment, and a
             // tap that only ever came through a sync leaves just this. It asserts only the delivery seen.
-            // noop-lite: a late wrist event moves no live state, but the strap-off reminder needs its time.
-            if age > 0, ev.hasPrefix("WRIST_ON") || ev.hasPrefix("WRIST_OFF") {
-                state.onBankedWristEvent?(ev.hasPrefix("WRIST_ON"), Date(timeIntervalSince1970: TimeInterval(ts)))
-            }
             if ev.hasPrefix("DOUBLE_TAP"), age > 0, age <= FrameRouter.lateGestureLogSeconds {
                 state.append(log: AppModel.stamped(
                     "Double-tap (strap time \(ts)) arrived \(age) s late during a sync; "
