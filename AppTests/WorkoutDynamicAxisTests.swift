@@ -58,23 +58,28 @@ final class WorkoutDynamicAxisTests: XCTestCase {
         for seconds in [1, 2, 19, 60, 180, 480, 1_200] {
             let label = render(WorkoutDynamicAxis(), flat(seconds))?.leftLabel
             XCTAssertNotNil(label)
-            XCTAssertNotEqual(label, "-0 min")
+            XCTAssertNotEqual(label, "0 min")
         }
-        XCTAssertEqual(render(WorkoutDynamicAxis(), flat(180))?.leftLabel, "-8 min")
-        XCTAssertEqual(render(WorkoutDynamicAxis(), flat(1_200))?.leftLabel, "-20 min")
+        XCTAssertEqual(render(WorkoutDynamicAxis(), flat(180))?.leftLabel, "8 min")
+        XCTAssertEqual(render(WorkoutDynamicAxis(), flat(1_200))?.leftLabel, "20 min")
     }
 
-    func testTicksAreWholeMinutesWithRoomBetweenThem() throws {
-        let plot = try XCTUnwrap(render(WorkoutDynamicAxis(), flat(1_800)))
-        XCTAssertFalse(plot.ticks.isEmpty)
-        XCTAssertEqual(plot.ticks.map(\.x), plot.ticks.map(\.x).sorted())
-        for (a, b) in zip(plot.ticks, plot.ticks.dropFirst()) {
-            XCTAssertGreaterThanOrEqual((b.x - a.x) * widthPt, LivePlotBuilder.tickGapPt - 0.001)
+    func testOneMarkThatDriftsLeftWithTheLineThenHandsOver() throws {
+        var axis = WorkoutDynamicAxis()
+        var previous: LiveTick?
+        var handovers = 0
+        for seconds in stride(from: 300, through: 3_600, by: 10) {
+            let plot = try XCTUnwrap(axis.plot(flat(seconds), widthPt: widthPt))
+            XCTAssertEqual(plot.ticks.count, 1, "\(seconds) s: exactly one mark")
+            let tick = try XCTUnwrap(plot.ticks.first)
+            XCTAssertTrue((0.25...0.75).contains(tick.x), "\(seconds) s: near the middle, x \(tick.x)")
+            XCTAssertFalse(tick.label.hasPrefix("-"))
+            if let previous {
+                if tick.x > previous.x { handovers += 1 } else { XCTAssertLessThanOrEqual(tick.x, previous.x) }
+            }
+            previous = tick
         }
-        let early = try XCTUnwrap(render(WorkoutDynamicAxis(), flat(300)))
-        XCTAssertEqual(early.ticks.map(\.label), ["-4", "-2", "-1"])
-        // (60 / 480)^0.65 from the right: 1 min ago sits about a quarter in from "now".
-        XCTAssertEqual(try XCTUnwrap(early.ticks.last).x, 1 - 0.259, accuracy: 0.002)
+        XCTAssertGreaterThan(handovers, 2, "a newer minute takes over when the mark leaves the middle")
     }
 
     func testNoDataPlotsNothing() {
@@ -107,8 +112,8 @@ final class WorkoutDynamicAxisTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(drawn.points.count, 2, "axis \(index)")
             XCTAssertEqual(Set(drawn.points.map(\.segment)).count, 1, "axis \(index): one line, not one segment per point")
         }
-        // The Squeezed window of a 19 s session is 20 s: its label reads "-0 min" (why Dynamic has a floor).
-        XCTAssertEqual(try XCTUnwrap(render(SqueezedTimeAxis(), values)).leftLabel, "-0 min")
+        // The Squeezed window of a 19 s session is 20 s: its label reads "0 min" (why Dynamic has a floor).
+        XCTAssertEqual(try XCTUnwrap(render(SqueezedTimeAxis(), values)).leftLabel, "0 min")
     }
 
     func testWorkoutWindowDropsSamplesBeforeStartAndAGapMarkerBeforeIt() {

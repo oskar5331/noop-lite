@@ -11,8 +11,7 @@ struct WorkoutDynamicAxis: LiveTimeAxis {
     /// Power-curve exponent: 1 is linear, smaller squeezes older time harder. 0.65 matches the reference
     /// graph (a 45 min session puts about 15 min ago at the middle). Shown on the "Dynamic graph attributes" page.
     static let exponent = 0.65
-    /// Candidate tick minutes, in order; ones too close together are skipped.
-    static let tickMinutes = [1, 2, 4, 8, 15, 30, 60, 120, 240, 480]
+    private var mark = DriftingMark()
 
     /// Window length for a session that has run `elapsedSeconds`.
     static func windowSeconds(elapsed elapsedSeconds: Int) -> Int {
@@ -25,10 +24,10 @@ struct WorkoutDynamicAxis: LiveTimeAxis {
         return pow(ratio, exponent)
     }
 
-    func plot(_ values: [Double?], widthPt: Double) -> LivePlot? {
+    mutating func plot(_ values: [Double?], widthPt: Double) -> LivePlot? {
         guard !values.isEmpty else { return nil }
         let window = Self.windowSeconds(elapsed: values.count)
-        return LivePlotBuilder.build(values, window: window, widthPt: widthPt, tickMinutes: Self.tickMinutes) {
+        return LivePlotBuilder.build(values, window: window, widthPt: widthPt, mark: &mark) {
             Self.fraction(age: $0, window: window)
         }
     }

@@ -186,21 +186,24 @@ final class SqueezeAxisTests: XCTestCase {
     func testLinearPlotSpansTheRangeAndSplitsAtGaps() {
         var values: [Double?] = Array(repeating: 70, count: 400)
         for i in 200..<230 { values[i] = nil }
-        let plot = LinearTimeAxis(seconds: 300, tickMinutes: [1, 2, 3, 4]).plot(values, widthPt: 346)
+        var axis = LinearTimeAxis(seconds: 300)
+        let plot = axis.plot(values, widthPt: 346)
         XCTAssertEqual(plot?.points.last?.x, 1)
         XCTAssertLessThan(plot?.points.first?.x ?? 1, 0.02)
         XCTAssertEqual(Set(plot?.points.map(\.segment) ?? []).count, 2)
-        XCTAssertEqual(plot?.ticks.map(\.label), ["-4", "-3", "-2", "-1"])
+        XCTAssertEqual(plot?.ticks.map(\.label), ["2 min"], "one mark: the whole-minute moment nearest the middle")
         XCTAssertEqual(plot?.yRange, 60...80)
-        XCTAssertEqual(plot?.leftLabel, "-5 min")
+        XCTAssertEqual(plot?.yLabels, [70], "a flat line has one bpm label")
+        XCTAssertEqual(plot?.leftLabel, "5 min")
     }
 
     func testPlotSmoothsSparseColumns() {
         var values: [Double?] = Array(repeating: 70, count: 300)
         values[150] = 130  // one-sample spike
-        let plot = LinearTimeAxis(seconds: 300, tickMinutes: []).plot(values, widthPt: 346)
+        var axis = LinearTimeAxis(seconds: 300)
+        let plot = axis.plot(values, widthPt: 346)
         XCTAssertLessThan(plot?.points.map(\.bpm).max() ?? 999, 100)
-        XCTAssertNil(LinearTimeAxis(seconds: 300, tickMinutes: []).plot([nil, nil], widthPt: 346))
+        XCTAssertNil(axis.plot([nil, nil], widthPt: 346))
     }
 
     func testSqueezedAxisShowsWholeDayAndEases() {
@@ -208,8 +211,8 @@ final class SqueezeAxisTests: XCTestCase {
         var axis = SqueezedTimeAxis()
         let plot = axis.plot(hr.map { Optional($0) }, widthPt: 346)
         XCTAssertEqual(plot?.windowSeconds, hr.count, "three efforts: the whole 8 h")
-        XCTAssertEqual(plot?.leftLabel, "-8h")
-        XCTAssertFalse(plot?.ticks.isEmpty ?? true)
+        XCTAssertEqual(plot?.leftLabel, "8 h")
+        XCTAssertEqual(plot?.ticks.count, 1)
         // Many efforts appear: the target window shrinks, the shown one eases toward it.
         let busy = session(minutes: 480, effortsAt: [60, 200, 400, 420, 430, 440, 450, 460])
         let next = axis.plot(busy.map { Optional($0) }, widthPt: 346)
@@ -220,9 +223,11 @@ final class SqueezeAxisTests: XCTestCase {
     }
 
     func testLabels() {
-        XCTAssertEqual(LivePlotBuilder.agoLabel(900), "-15")
-        XCTAssertEqual(LivePlotBuilder.agoLabel(3_600), "-1h")
-        XCTAssertEqual(LivePlotBuilder.agoLabel(9_000), "-2.5h")
-        XCTAssertEqual(LivePlotBuilder.spanLabel(600), "-10 min")
+        XCTAssertEqual(LivePlotBuilder.agoLabel(900), "15 min")
+        XCTAssertEqual(LivePlotBuilder.agoLabel(179), "2 min", "whole minutes, rounded down")
+        XCTAssertEqual(LivePlotBuilder.agoLabel(20), "1 min")
+        XCTAssertEqual(LivePlotBuilder.agoLabel(3_600), "1 h")
+        XCTAssertEqual(LivePlotBuilder.agoLabel(9_000), "2.5 h")
+        XCTAssertEqual(LivePlotBuilder.spanLabel(600), "10 min")
     }
 }
