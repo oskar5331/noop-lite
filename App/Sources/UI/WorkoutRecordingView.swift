@@ -15,7 +15,8 @@ struct WorkoutRecordingView: View {
 
     /// Re-evaluates the recorder's clock once a second while the cover is showing; the rest cues
     /// themselves ride the app's 0.25 s timer and strap frames.
-    private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    /// @State for the same reason as `HRGraphCard.tick`: a `let` timer restarts on every redraw.
+    @State private var tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     /// Fixed layout, no scrolling: everything fits an iPhone 13 to 15 screen.
     var body: some View {

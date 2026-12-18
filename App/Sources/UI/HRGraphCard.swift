@@ -19,7 +19,10 @@ struct HRGraphCard: View {
 
     /// The graph is rebuilt once a second, the session buffer's rate.
     static let refreshSeconds: TimeInterval = 1
-    private let tick = Timer.publish(every: HRGraphCard.refreshSeconds, on: .main, in: .common).autoconnect()
+    /// Held in @State so it survives the parent re-creating this view. As a plain `let`, every parent
+    /// redraw (live bpm, ~1/s on the workout screen) made a new timer that restarted its 1 s wait, so it
+    /// almost never fired and the graph froze for minutes (Oskar's 2026-12-18 recording).
+    @State private var tick = Timer.publish(every: HRGraphCard.refreshSeconds, on: .main, in: .common).autoconnect()
 
     init(title: String, makeAxis: @escaping () -> any LiveTimeAxis, axisKey: AnyHashable, since: Date? = nil) {
         self.title = title
