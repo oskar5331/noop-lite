@@ -434,6 +434,8 @@ public final class LiveState: ObservableObject {
     /// True when the link is up with a REAL encrypted bond → status reads green. A live-HR-only link is
     /// amber via [connectionStatusIsIdle]: it works, but every pairing-gated feature is unavailable.
     public var connectionStatusIsActive: Bool { connected && encryptedBond }
+    /// noop-lite: the phone's Bluetooth is off, so the header says so instead of "Not connected".
+    @Published public var bluetoothOff = false
     /// True when previously paired but not currently connected, OR connected with live HR but no
     /// encrypted bond → amber either way.
     public var connectionStatusIsIdle: Bool { (!connected && bonded) || (connected && !encryptedBond) }
@@ -444,6 +446,9 @@ public final class LiveState: ObservableObject {
     public var onDoubleTap: ((Int?) -> Void)?
     /// Fired (live only) when wrist-wear changes (true = put on, false = taken off).
     public var onWristChange: ((Bool) -> Void)?
+    /// noop-lite: a WRIST_ON (true) / WRIST_OFF (false) the strap banked and only a history sync delivered,
+    /// with the strap's own event time. Lets the strap-off reminder catch up when the live event was missed.
+    public var onBankedWristEvent: ((Bool, Date) -> Void)?
     /// Fired (live only) when the strap reports it executed its firmware alarm
     /// (STRAP_DRIVEN_ALARM_EXECUTED). Wired by AppModel to re-arm the next day's alarm.
     public var onSmartAlarmFired: (() -> Void)?

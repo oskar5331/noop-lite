@@ -26,6 +26,7 @@ struct SettingsView: View {
                 strapSection
                 exportSection
                 syncSection
+                notificationsSection
                 appearanceSection
                 storageSection
                 experimentsSection
@@ -56,6 +57,13 @@ struct SettingsView: View {
     private var strapSection: some View {
         Section {
             ValueRow(label: live.advertisingName ?? "WHOOP 5.0", value: live.connected ? "Connected" : "Not connected")
+            if let pct = live.batteryPct {
+                ValueRow(label: "Strap battery",
+                         value: "\(Int(pct.rounded()))%" + (live.charging == true ? " · charging" : ""))
+            }
+            if let pack = GlanceText.packPercent(live.packSocPct) {
+                ValueRow(label: "Battery pack", value: pack)
+            }
             ValueRow(label: "Firmware", value: live.strapFirmware ?? "--")
             if let hint = live.reconnectGuide ?? live.pairingHint {
                 Text(hint).textStyle(ThemeType.callout).foregroundStyle(theme.warning)
@@ -143,6 +151,25 @@ struct SettingsView: View {
             }
         } header: {
             GroupHeader("Sync")
+        }
+        .groupedRows()
+    }
+
+    // MARK: Notifications
+
+    private var notificationsSection: some View {
+        Section {
+            Toggle("Strap off reminder", isOn: $model.strapOffReminderOn)
+            if model.strapOffReminderOn {
+                SegmentedControl(label: "Remind after", options: StrapOffReminderPlan.delayChoicesMinutes,
+                                 title: { "\($0) min" }, selection: $model.strapOffDelayMinutes)
+                Text("Not while the strap charges.")
+                    .textStyle(ThemeType.callout).foregroundStyle(theme.inkMuted)
+            }
+            Toggle("Strap charged", isOn: $model.chargedAlertOn)
+            Toggle("Low battery", isOn: $model.lowBatteryAlertOn)
+        } header: {
+            GroupHeader("Notifications")
         }
         .groupedRows()
     }

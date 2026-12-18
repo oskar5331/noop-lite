@@ -464,6 +464,8 @@ public final class FrameRouter {
                     if info.displayable, let soc = info.socPct {
                         // SoC only: pack presence does not prove that current is flowing (#1935).
                         state.packSocPct = soc
+                        // noop-lite: every reading is logged so a tester can check it against the pack's lights.
+                        state.append(log: AppModel.stamped("Pack: soc=\(String(format: "%.1f", soc))%"))
                     } else if !info.present {
                         state.packSocPct = nil
                     }
@@ -781,6 +783,11 @@ public final class FrameRouter {
         guard let ts = parsed.parsed["event_timestamp"]?.intValue, ts > 0 else { return }   // fail closed
         let age = now - ts
         guard abs(age) <= FrameRouter.liveGestureWindowSeconds else {
+            // noop-lite: a late wrist event moves no live state, but the strap-off reminder needs its time.
+            // Phone time (now - age), not the strap's RTC, so it compares with live events (upstream #72).
+            if age > 0, ev.hasPrefix("WRIST_ON") || ev.hasPrefix("WRIST_OFF") {
+                state.onBankedWristEvent?(ev.hasPrefix("WRIST_ON"), Date().addingTimeInterval(-TimeInterval(age)))
+            }
             // A recent double-tap reaching us through a sync gets a line, so a tap reported as "did not
             // register" can be checked: a live dispatch leaves "Double-tap → …" at that moment, and a
             // tap that only ever came through a sync leaves just this. It asserts only the delivery seen.
