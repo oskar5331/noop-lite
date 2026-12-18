@@ -53,8 +53,7 @@ struct WorkoutSetupView: View {
 
     private var placementSection: some View {
         Section {
-            // One row per choice (not a segmented control): four labels didn't fit one row, and a row of
-            // buttons inside a List row could take the wrong tap (run 77 and 110 showed another placement).
+            // One row per choice (not a segmented control): four labels didn't fit one row (Oskar, runs 77 and 110).
             ForEach(WorkoutPlacement.allCases, id: \.self) { placement in
                 Button {
                     setup.placement = placement
