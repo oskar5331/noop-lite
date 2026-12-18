@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Package tests run on Linux (the same Docker image tools/linux-swift/test.sh uses locally), so the
+  # scarce macOS runners are only needed for the iOS job.
+  packages:
+    name: Package tests (${{ matrix.package }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [WhoopProtocol, WhoopStore, DebugLog]
+    steps:
+      - uses: actions/checkout@v5
+      - name: swift test (Linux, Docker)
+        run: tools/linux-swift/test.sh Packages/${{ matrix.package }}
+
+  lint:
+    name: SwiftLint (code rules, new code only)
+    runs-on: ubuntu-latest
+    container: swift:6.1-noble
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install SwiftLint 0.57.1 (release binary)
+        run: |
+          apt-get update -qq && apt-get install -y -qq curl unzip >/dev/null
+          curl -fsSL -o /tmp/swiftlint.zip https://github.com/realm/SwiftLint/releases/download/0.57.1/swiftlint_linux.zip
+          unzip -q /tmp/swiftlint.zip -d /tmp/swiftlint
+      - name: swiftlint lint (errors fail, warnings are advisory)
+        run: LINUX_SOURCEKIT_LIB_PATH=/usr/lib /tmp/swiftlint/swiftlint lint --reporter github-actions-logging
+
+  ios:
+    name: iOS build, tests, unsigned .ipa
+    # Intel image: GitHub reports capacity constraints on the arm64 macOS pool (jobs were never acquired).
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install XcodeGen (release binary; brew took ~15 min on this runner)
+        run: |
+          curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen
+          echo "/tmp/xcodegen/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Select the newest Xcode 26 (AlarmKit needs the iOS 26 SDK)
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
+          if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
+          xcodebuild -version
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Unit tests (iOS Simulator)
+        run: |
+          set -o pipefail
+          SIM=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [0-9]+[^(]*' | sed 's/ *$//')
+          echo "Simulator: $SIM"
+          xcodebuild -scheme NoopLite -configuration Debug \
+            -destination "platform=iOS Simulator,name=$SIM" \
+            NOOP_GIT_COMMIT="${GITHUB_SHA::7}" NOOP_BUILD_RUN="${GITHUB_RUN_NUMBER}" \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 300 \
+            CODE_SIGNING_ALLOWED=NO test 2>&1 | tee test.log \
+            | grep -E --line-buffered "Test Suite '.*' started|' failed \(|: error: |\*\* (BUILD|TEST)|Testing started|^SwiftCompile normal [^ ]* Compiling" \
+            && rc=${PIPESTATUS[0]} || rc=${PIPESTATUS[0]}
+          # Streamed above (not only at the end) so a hang shows where it stopped; per-test timeouts fail a stuck
+          # test by name instead of letting the job hit its 90-minute limit.
+          tail -120 test.log
+          echo "---- failing assertions and test cases (whole log) ----"
+          grep -E ": error: |' failed \(" test.log | head -200 || true
+          exit $rc
+      - name: Build for device (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -scheme NoopLite -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" NOOP_GIT_COMMIT="${GITHUB_SHA::7}" NOOP_BUILD_RUN="${GITHUB_RUN_NUMBER}" build | tail -100
+      - name: Package unsigned .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/NoopLite.app Payload/
+          zip -qr NoopLite-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NoopLite-unsigned-ipa
+          path: NoopLite-unsigned.ipa
+          retention-days: 14

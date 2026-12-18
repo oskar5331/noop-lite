@@ -183,6 +183,9 @@ public struct DeviceRegistryStore: Sendable {
             for table in Self.deviceScopedTables {
                 try db.execute(sql: "DELETE FROM \(table) WHERE deviceId = ?", arguments: [deviceId])
             }
+            // v49-workouts uses `device_id`, which the `deviceId` loop above cannot match. The period and
+            // mark rows go with it via ON DELETE CASCADE.
+            try db.execute(sql: "DELETE FROM workout_session WHERE device_id = ?", arguments: [deviceId])
             // Provenance also references the physical/import source separately from its computed
             // namespace. Forgetting a provider must remove those associations too.
             try db.execute(sql: "DELETE FROM scoreInputProvenance WHERE sourceId = ?",
