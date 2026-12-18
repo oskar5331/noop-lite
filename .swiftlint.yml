@@ -31,6 +31,7 @@ included:
   - App/Sources/Data/StepTotals.swift
   - App/Sources/Data/SqueezeAxis.swift
   - App/Sources/Data/WorkoutDynamicAxis.swift
+  - App/Sources/Data/DriftingMark.swift
   - App/Sources/Data/LivePlot.swift
   - App/Sources/App/GlanceLogic.swift
   - App/Sources/App/WorkoutDetail.swift
@@ -73,6 +74,7 @@ included:
   - AppTests/GlanceLogicTests.swift
   - AppTests/SqueezeAxisTests.swift
   - AppTests/WorkoutDynamicAxisTests.swift
+  - AppTests/DriftingMarkTests.swift
   - AppTests/RestCueScheduleTests.swift
   - AppTests/WorkoutTickThrottleTests.swift
   - AppTests/LiveActivityIntentTests.swift
