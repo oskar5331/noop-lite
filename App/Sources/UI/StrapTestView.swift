@@ -109,10 +109,13 @@ struct StrapTestView: View {
                 } message: {
                     Text("The strap restarts and reconnects by itself. Stored data on the strap is kept.")
                 }
+            ActionRow(title: "Show test card now") { model.probeShowTestCard() }
+            ActionRow(title: "End test cards") { model.probeEndTestCards() }
         } header: {
             GroupHeader("Tools")
         } footer: {
-            GroupFooter("Reboot stops a buzz that won't end.")
+            GroupFooter("Reboot stops a buzz that won't end. The test card is a Lock Screen countdown; "
+                        + "the Shortcuts action \"Show test card\" starts the same one.")
         }
         .groupedRows()
     }

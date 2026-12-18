@@ -71,3 +71,20 @@ rate in the background costs:
      `BGTask: ended|expired after …`. An `expired` line means iOS cut a sync short.
 4. Compare the two days: the gaps in `sinceSync`, how many `bgRefresh` wakes iOS granted, and the
    battery drop on strap and phone.
+
+## Shortcuts card test
+Checks whether a Shortcuts automation can put a Live Activity on the Lock Screen while noop-lite is not
+on screen. The card shows "Test card", your next alarm (or "No alarm") and a 10-minute countdown; it greys
+out after 15 minutes and is removed the next time you open the app (or with Strap test → **End test cards**).
+1. Optional first check: Settings → Experiments → **Strap test** → **Show test card now**. A card should
+   appear on the Lock Screen. If not, check iOS Settings → noop-lite → Live Activities is on.
+2. Shortcuts app → **Automation** → **+** → **Time of Day**, a time 2-3 minutes ahead, **Daily**,
+   **Run Immediately** → action **Show test card** (search "noop-lite").
+3. Test A, app suspended: open noop-lite, then go to the Home Screen (don't swipe it away) and lock the
+   phone. Wait for the automation time; note whether the card appears.
+4. Test B, app not running: swipe noop-lite away in the app switcher, move the automation time ahead
+   again, lock the phone and wait.
+5. Open noop-lite, Settings → **Share strap log**, and send it with what you saw. The `Probe: test card`
+   lines say how the app was started (`launch=`, `appState=`), whether Live Activities were allowed
+   (`activitiesEnabled=`), the card id or the error iOS gave, and whether the strap was connected.
+

@@ -22,7 +22,12 @@ One exception for experiments: the **Strap test** screen (Settings → Experimen
 what the docs can't (alarm wake, double-tap, buzz counts). It may only send commands the 5/MG send
 allowlist already admits (plus REBOOT_STRAP 29, upstream's 5.0-confirmed Restart, added
 for clearing a stuck buzz), must log every action as a `Probe:` line, and never writes device config.
-Add a probe action only when the owner asks for that specific check. No WHOOP firmware, decompiled code, logos or assets; protocol facts live in the decoders and
+Add a probe action only when the owner asks for that specific check.
+For the owner's Shortcuts check (can an automation start a Live Activity while the app is suspended or
+swiped away?), Strap test also has a test-only Live Activity card and nothing else: the `Show test card`
+App Intent (`App/TestCardIntent.swift`, a `LiveActivityIntent` + `AppShortcutsProvider`),
+`App/TestCardController.swift` / `App/TestCardPlan.swift`, `App/Shared/TestCardActivityAttributes.swift` and
+its `TestCardLiveActivity` in the `NoopLiteWidgets` extension. No WHOOP firmware, decompiled code, logos or assets; protocol facts live in the decoders and
 `whoop_protocol.json`, never as hard-coded hex in app code.
 
 ## Commands
@@ -88,8 +93,8 @@ and the more it must be covered by a `swift test` that needs no app, strap or Co
     every 15 min, background-task assertion around background offloads, `Wake:`/`Sync:`/`BGTask:` log
     lines) over the pure `App/BackgroundSyncScheduler.swift` and `App/SyncWakeLog.swift`, tested by
     `AppTests/BackgroundSyncTests`; the Settings switch "Live HR in background" is `AppModel.continuousSync`.
-- `App/Widgets/` + `App/Shared/` — the `NoopLiteWidgets` extension (workout Live Activity only) and the
-  `WorkoutActivityAttributes` both targets compile; the app side is `App/Sources/Workout/WorkoutLiveActivity.swift`.
+- `App/Widgets/` + `App/Shared/` — the `NoopLiteWidgets` extension (workout Live Activity, plus the Strap
+  test's Shortcuts test card) and the `WorkoutActivityAttributes` / `TestCardActivityAttributes` both targets compile; the app side is `App/Sources/Workout/WorkoutLiveActivity.swift`.
 - `AppTests/` — XCTest bundle `NoopLiteTests`, hosted by the app, run on the iOS Simulator in CI.
   `Support/FakeStrap.swift` replays `Resources/*.json` captures (`{"hex","char","ts_ms"}`) over the
   transport seam into a temp `WhoopStore`.

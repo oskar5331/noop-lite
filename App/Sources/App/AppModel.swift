@@ -34,6 +34,14 @@ final class AppModel: ObservableObject {
     static let stepGoalKey = "noopLite.stepGoal"
     static let defaultStepGoal = 10_000
 
+    /// The running model, for App Intents (Shortcuts) that run in this process without a scene reference.
+    /// Upstream `AppModel.shared` (#42). Weak: the app's `@StateObject` owns it.
+    static weak var shared: AppModel?
+    /// When this model (so, near enough, this process) was created; the test card logs its age.
+    let createdAt = Date()
+    /// True once the app has been on screen in this process (test card launch diagnosis).
+    private(set) var everForeground = false
+
     let live: LiveState
     let ble: BLEManager
     let repo: Repository
@@ -223,6 +231,8 @@ final class AppModel: ObservableObject {
         // answer "does a 5.0 report double-tap at all?"; then it marks an active workout and feeds the test.
         live.onDoubleTap = { [weak self] strapTs in self?.handleDoubleTap(strapTs: strapTs) }
         startDebugLog()
+        AppModel.shared = self
+        TestCardController.drainPending(into: self)
     }
 
     /// Last workout id the Live Activity was told about (nil = none open).
@@ -306,6 +316,8 @@ final class AppModel: ObservableObject {
     /// The app came to the foreground: ask for the full live stream, plus motion if enabled.
     func enterLiveMode() {
         appActive = true
+        everForeground = true
+        TestCardController.endExpired(model: self)
         ble.startRealtime()
         if liveMotion { ble.startLiveMotion() }
         refreshAlarms(reason: "app foreground")
