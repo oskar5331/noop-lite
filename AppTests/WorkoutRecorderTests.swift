@@ -113,6 +113,7 @@ final class WorkoutRecorderTests: XCTestCase {
         await rig.recorder.mark(source: .button, strapTs: nil, now: t0)
         for second in 0...31 { rig.recorder.tick(now: t0.addingTimeInterval(Double(second)), bpm: nil) }
         XCTAssertEqual(rig.calls.buzzes, [1, 1, 1, 1, 3])
+        XCTAssertNil(rig.recorder.restRemaining, "a finished rest hides its countdown")
         let cueLogs = rig.calls.logs.filter { $0.hasPrefix("Workout: rest cue") }
         XCTAssertEqual(cueLogs, ["Workout: rest cue 10 s, buzz x1", "Workout: rest cue 5 s, buzz x1",
                                  "Workout: rest cue 3 s, buzz x1", "Workout: rest cue 2 s, buzz x1",

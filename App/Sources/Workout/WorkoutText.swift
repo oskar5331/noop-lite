@@ -22,6 +22,12 @@ enum WorkoutText {
     }
 
     /// Rest countdown, rounded up so it reads 0:01 until the moment it is done.
+    /// The recording screen's line under the activity: what the rest timer is set to, or nil when it is off.
+    static func restSetting(_ setup: WorkoutSetup?) -> String? {
+        guard let setup, setup.restTimerOn, let seconds = setup.restSeconds else { return nil }
+        return "Rest \(duration(seconds: seconds)) after each mark"
+    }
+
     static func restCountdown(_ remaining: TimeInterval) -> String {
         duration(seconds: Int(max(remaining, 0).rounded(.up)))
     }

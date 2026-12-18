@@ -262,7 +262,11 @@ final class WorkoutRecorder: ObservableObject {
     }
 
     /// Rounded up, so the countdown shows 1 until it ends and the view redraws once a second, not per tick.
-    private static func wholeSeconds(_ remaining: TimeInterval?) -> TimeInterval? { remaining.map { $0.rounded(.up) } }
+    /// nil once it reaches 0: a finished rest hides its chip instead of sitting at "0:00" (Oskar, run 110).
+    private static func wholeSeconds(_ remaining: TimeInterval?) -> TimeInterval? {
+        guard let remaining, remaining > 0 else { return nil }
+        return remaining.rounded(.up)
+    }
 
     private static func seconds(_ date: Date) -> Int { Int(date.timeIntervalSince1970) }
     private static func milliseconds(_ date: Date) -> Int64 { Int64(date.timeIntervalSince1970 * 1_000) }

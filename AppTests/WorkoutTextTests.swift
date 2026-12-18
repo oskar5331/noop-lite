@@ -36,6 +36,16 @@ final class WorkoutTextTests: XCTestCase {
         XCTAssertEqual(WorkoutText.restCountdown(0), "0:00")
     }
 
+    func testRestSettingLineShowsOnlyWhenTheTimerIsOn() {
+        var setup = WorkoutSetup()
+        XCTAssertNil(WorkoutText.restSetting(setup))
+        setup.restTimerOn = true
+        XCTAssertNil(WorkoutText.restSetting(setup), "no time set yet")
+        setup.restSeconds = 90
+        XCTAssertEqual(WorkoutText.restSetting(setup), "Rest 1:30 after each mark")
+        XCTAssertNil(WorkoutText.restSetting(nil))
+    }
+
     func testDateLabel() {
         XCTAssertEqual(WorkoutText.dateLabel(date(17, 12, hour: 8), now: now, calendar: calendar), "Today 08:00")
         XCTAssertEqual(WorkoutText.dateLabel(date(15, 12), now: now, calendar: calendar), "Tue 15 Dec")

@@ -62,10 +62,18 @@ struct WorkoutRecordingView: View {
     }
 
     private func header(_ active: ActiveWorkoutState) -> some View {
-        HStack(spacing: ThemeSpace.s3) {
-            Text(active.activity ?? "Workout").textStyle(ThemeType.title).lineLimit(1)
-            Spacer(minLength: ThemeSpace.s2)
-            RecBadge()
+        VStack(alignment: .leading, spacing: ThemeSpace.s1) {
+            HStack(spacing: ThemeSpace.s3) {
+                Text(active.activity ?? "Workout").textStyle(ThemeType.title).lineLimit(1)
+                Spacer(minLength: ThemeSpace.s2)
+                RecBadge()
+            }
+            if let rest = WorkoutText.restSetting(active.setup) {
+                Label(rest, systemImage: "timer")
+                    .textStyle(ThemeType.callout)
+                    .foregroundStyle(theme.inkMuted)
+                    .lineLimit(1)
+            }
         }
     }
 
