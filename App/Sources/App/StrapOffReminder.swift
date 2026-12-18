@@ -9,7 +9,7 @@ final class StrapOffReminder {
     static let title = "Strap is off"
 
     static func body(delayMinutes: Int) -> String {
-        "Off your wrist for \(delayMinutes) min. Put it back on to keep recording."
+        "\(delayMinutes) min off your wrist."
     }
 
     private var plan = StrapOffReminderPlan()

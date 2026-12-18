@@ -38,12 +38,12 @@ final class BatteryAlerts {
         }
         if r.fireFull && fullOn {
             center.add(identifier: Self.fullIdentifier, title: "Strap charged",
-                       body: "\(pct)%. You can take it off the charger.", at: now)
+                       body: "\(pct)%", at: now)
             log("Battery alert: strap charged (\(pct)%)")
         }
         if r.fireLow && lowOn {
             center.add(identifier: Self.lowIdentifier, title: "Strap battery low",
-                       body: "\(pct)% left. Charge it before tonight.", at: now)
+                       body: "\(pct)% left.", at: now)
             log("Battery alert: strap low (\(pct)%)")
         }
     }
