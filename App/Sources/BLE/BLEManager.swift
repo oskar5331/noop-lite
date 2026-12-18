@@ -4457,6 +4457,7 @@ extension BLEManager: @preconcurrency CBCentralManagerDelegate {
         // or its own banner-worthy case (poweredOff handles itself below).
         unauthorizedSettleWork?.cancel()
         unauthorizedSettleWork = nil
+        if central.state == .poweredOn { state.bluetoothOff = false }
         guard central.state == .poweredOn else {
             // #280: a non-poweredOn radio state used to be a SILENT return — the strap log showed only
             // "Central state: 3" and the UI just read "not connected", so a user whose Mac had denied NOOP
@@ -4491,6 +4492,13 @@ extension BLEManager: @preconcurrency CBCentralManagerDelegate {
                 state.lastSyncError = "Bluetooth is off. Turn it on to connect to your strap."
                 log("Bluetooth is off — cannot scan or connect")
                 radioStateErrorShown = true
+                state.bluetoothOff = true
+                // noop-lite: iOS sends no disconnect for this link; end it the normal way (`RadioOffLink`).
+                if let p = peripheral,
+                   RadioOffLink.mustEndLink(radioOff: true, connected: state.connected, peripheralKnown: true) {
+                    log("Bluetooth off with the strap linked — ending the link")
+                    centralManager(central, didDisconnectPeripheral: p, error: nil)
+                }
             case .unsupported:
                 state.lastSyncError = "This device can't use Bluetooth Low Energy."
                 log("Bluetooth LE unsupported on this device")

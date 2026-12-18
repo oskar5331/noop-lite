@@ -258,6 +258,11 @@ enum GlanceText {
     }
 
     /// Short link state for the Now header.
+    /// The battery pack's own charge as "48%", or nil when no pack reading stands (none attached).
+    static func packPercent(_ soc: Double?) -> String? {
+        soc.map { "\(Int($0.rounded()))%" }
+    }
+
     static func link(connected: Bool, encryptedBond: Bool) -> String {
         if connected && encryptedBond { return "Connected" }
         if connected { return "Connected, not paired" }

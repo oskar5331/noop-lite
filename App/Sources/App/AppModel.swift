@@ -27,6 +27,10 @@ final class AppModel: ObservableObject {
     static let experimentsEnabledKey = "noopLite.experimentsEnabled"
     static let slotTestActiveUntilKey = "noopLite.slotTestActiveUntil"
     static let continuousSyncKey = "noopLite.continuousSync"
+    static let strapOffReminderKey = "noopLite.strapOffReminder"
+    static let strapOffDelayKey = "noopLite.strapOffDelayMinutes"
+    static let chargedAlertKey = "noopLite.alert.charged"
+    static let lowBatteryAlertKey = "noopLite.alert.lowBattery"
     static let liveMotionKey = "noopLite.liveMotion"
     static let broadcastHrKey = "noopLite.broadcastHr"
     static let alarmWeekdaysKey = AlarmBook.legacyWeekdaysKey
@@ -105,6 +109,33 @@ final class AppModel: ObservableObject {
             debugLogger?.record(.state, "live HR in background \(continuousSync ? "on" : "off")")
         }
     }
+    /// Settings → Notifications: remind when the strap has been off the wrist for `strapOffDelayMinutes`.
+    @Published var strapOffReminderOn: Bool {
+        didSet {
+            UserDefaults.standard.set(strapOffReminderOn, forKey: Self.strapOffReminderKey)
+            if strapOffReminderOn { strapOffReminder.requestAuthorization() }
+            strapOffReminder.refresh(now: Date())
+        }
+    }
+    /// Settings → Notifications: "Strap charged" at 100% and "Strap battery low" at 15% (`BatteryAlerts`).
+    @Published var chargedAlertOn: Bool {
+        didSet {
+            UserDefaults.standard.set(chargedAlertOn, forKey: Self.chargedAlertKey)
+            if chargedAlertOn { strapOffReminder.requestAuthorization() }
+        }
+    }
+    @Published var lowBatteryAlertOn: Bool {
+        didSet {
+            UserDefaults.standard.set(lowBatteryAlertOn, forKey: Self.lowBatteryAlertKey)
+            if lowBatteryAlertOn { strapOffReminder.requestAuthorization() }
+        }
+    }
+    @Published var strapOffDelayMinutes: Int {
+        didSet {
+            UserDefaults.standard.set(strapOffDelayMinutes, forKey: Self.strapOffDelayKey)
+            strapOffReminder.refresh(now: Date())
+        }
+    }
     /// Live mode extra: the strap's 100 Hz motion sensor streams while the app is open. On by default.
     @Published var liveMotion: Bool {
         didSet {
@@ -131,6 +162,8 @@ final class AppModel: ObservableObject {
     var cancellables = Set<AnyCancellable>()
     let alarmBook: AlarmBook
     let reminders: Reminders
+    let strapOffReminder: StrapOffReminder
+    let batteryAlerts: BatteryAlerts
     let alarmMirror: AlarmMirror
     /// One timer for the next time the alarms need a look (guard window end or just after a held alarm fires).
     var alarmWakeTimer: Timer?
@@ -148,6 +181,10 @@ final class AppModel: ObservableObject {
         continuousSync = d.object(forKey: Self.continuousSyncKey) as? Bool ?? true
         liveMotion = d.object(forKey: Self.liveMotionKey) as? Bool ?? true
         broadcastHr = d.bool(forKey: Self.broadcastHrKey)
+        strapOffReminderOn = d.object(forKey: Self.strapOffReminderKey) as? Bool ?? true
+        strapOffDelayMinutes = d.object(forKey: Self.strapOffDelayKey) as? Int ?? StrapOffReminderPlan.defaultDelayMinutes
+        chargedAlertOn = d.object(forKey: Self.chargedAlertKey) as? Bool ?? true
+        lowBatteryAlertOn = d.object(forKey: Self.lowBatteryAlertKey) as? Bool ?? true
 
         let live = LiveState()
         self.live = live
@@ -157,6 +194,15 @@ final class AppModel: ObservableObject {
         alarms = book.loadAlarms()
         loadedAlarms = book.loadLoaded()
         reminders = Reminders(center: SystemReminderCenter(log: alarmLog), defaults: d, log: alarmLog)
+        let offKey = Self.strapOffReminderKey, delayKey = Self.strapOffDelayKey
+        strapOffReminder = StrapOffReminder(center: SystemReminderCenter(log: alarmLog), settings: {
+            (d.object(forKey: offKey) as? Bool ?? true,
+             d.object(forKey: delayKey) as? Int ?? StrapOffReminderPlan.defaultDelayMinutes)
+        }, log: alarmLog)
+        let chargedKey = Self.chargedAlertKey, lowKey = Self.lowBatteryAlertKey
+        batteryAlerts = BatteryAlerts(center: SystemReminderCenter(log: alarmLog), defaults: d, settings: {
+            (d.object(forKey: chargedKey) as? Bool ?? true, d.object(forKey: lowKey) as? Bool ?? true)
+        }, log: alarmLog)
         alarmMirror = AlarmMirror(defaults: d, log: alarmLog)
         let ble = BLEManager(state: live, deviceId: "my-whoop")
         self.ble = ble
@@ -175,6 +221,19 @@ final class AppModel: ObservableObject {
         self.backgroundSync = BackgroundSync(ble: ble, live: live) { d.object(forKey: liveHrKey) as? Bool ?? true }
         // Continuous sync is the baseline: hold the live stream open from launch (didSet doesn't run in init).
         ble.setKeepRealtimeForData(continuousSync)
+        // Strap-off reminder: live wrist changes, banked ones caught up from history, and charging.
+        live.onWristChange = { [weak self] on in self?.strapOffReminder.wrist(on: on, at: Date()) }
+        live.onBankedWristEvent = { [weak self] on, at in self?.strapOffReminder.bankedWrist(on: on, at: at, now: Date()) }
+        live.$charging.removeDuplicates().sink { [weak self] value in
+            self?.strapOffReminder.charging(value, at: Date())
+        }.store(in: &cancellables)
+        // Battery alerts follow each new strap reading (whole percent, so a tenths wobble doesn't re-run it).
+        live.$batteryPct.compactMap { $0.map { Int($0.rounded()) } }.removeDuplicates().sink { [weak self] pct in
+            guard let self else { return }
+            self.batteryAlerts.update(pct: pct, charging: self.live.charging, now: Date())
+        }.store(in: &cancellables)
+        // On by default, so ask once at launch (iOS shows the prompt only the first time).
+        if strapOffReminderOn || chargedAlertOn || lowBatteryAlertOn { strapOffReminder.requestAuthorization() }
         // A background launch (Bluetooth restore, refresh) never runs exitLiveMode, so apply the pause now.
         applyStandardHRPause(workoutRecording: false)
 

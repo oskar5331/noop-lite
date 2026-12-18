@@ -45,5 +45,6 @@ public final class UNUserNotificationCenter {
     public func requestAuthorization(options: UNAuthorizationOptions,
                                      completionHandler: @escaping (Bool, Error?) -> Void) {}
     public func removePendingNotificationRequests(withIdentifiers: [String]) {}
+    public func removeDeliveredNotifications(withIdentifiers: [String]) {}
     public func add(_ request: UNNotificationRequest, withCompletionHandler: ((Error?) -> Void)? = nil) {}
 }

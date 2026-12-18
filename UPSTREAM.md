@@ -30,6 +30,7 @@ To pull a later upstream fix, diff the upstream path from the commit below and a
 | App/Sources/App/TestCardIntent.swift | StrandiOS/System/NOOPAppIntents.swift `SyncStrapIntent` + `NOOPShortcuts` (one intent; queue removed) | 2a1de76 |
 | App/Shared/TestCardActivityAttributes.swift, App/Widgets/TestCardLiveActivity.swift | StrandiOSShared/SyncActivityAttributes.swift, StrandiOSWidgets/SyncLiveActivity.swift (shape only; layout rewritten for the test card) | 2a1de76 |
 | AppModel `static weak var shared` | Strand/App/AppModel.swift `shared` (#42) | 2a1de76 |
+| App/Sources/App/BatteryAlertPolicy.swift, AppTests/BatteryAlertPolicyTests.swift | Strand/System/BatteryNotifier.swift (`BatteryAlertPolicy` only, made top-level), StrandTests/BatteryAlertPolicyTests.swift (minus the BatteryEstimator critical-alert tests) | 2a1de76 |
 
 New in noop-lite (no upstream counterpart): `App/Sources/Workout/{RestCueSchedule, WorkoutTickThrottle, WorkoutGraphRange, PostSyncRecount, LiveActivityIntent}.swift`, `App/Sources/Data/WorkoutDynamicAxis.swift`, `AppTests/{RestCueScheduleTests, WorkoutTickThrottleTests, WorkoutDynamicAxisTests, LiveActivityIntentTests}.swift`, `App/Sources/Workout/LiveActivityUpdatePolicy.swift`, `AppTests/LiveActivityUpdatePolicyTests.swift`, `App/Sources/BLE/{StrapTransport, StreamDiagnostics}.swift`,
 `App/Sources/Data/{NightMetrics, Repository, LiveMetrics, HRCoverage, StepTotals, SqueezeAxis, LivePlot}.swift` (Repository replaces upstream's 3.5k-line one),

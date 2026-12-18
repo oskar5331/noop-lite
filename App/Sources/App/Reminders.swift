@@ -10,7 +10,13 @@ enum ReminderKind: String, Codable {
 protocol ReminderCenter {
     func add(identifier: String, title: String, body: String, at date: Date)
     func remove(identifier: String)
+    /// Takes an already delivered notification off the lock screen (a "Strap charged" that is no longer true).
+    func removeDelivered(identifier: String)
     func requestAuthorization(completion: @escaping (Bool, Error?) -> Void)
+}
+
+extension ReminderCenter {
+    func removeDelivered(identifier: String) {}
 }
 
 /// Generic "open the app" reminders (local notifications, no network). The first user is the alarm list:
@@ -123,6 +129,10 @@ struct SystemReminderCenter: ReminderCenter {
 
     func remove(identifier: String) {
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [identifier])
+    }
+
+    func removeDelivered(identifier: String) {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [identifier])
     }
 
     func requestAuthorization(completion: @escaping (Bool, Error?) -> Void) {
