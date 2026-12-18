@@ -95,11 +95,13 @@ final class AppModel: ObservableObject {
     /// Settings → "Live HR in background" (stored as continuous sync): live heart rate + beat-to-beat
     /// stay on in the background too, so every beat is banked. Off releases the stream when the app
     /// leaves the foreground (`exitLiveMode`) and `enterLiveMode` re-arms it on return; history still
-    /// syncs on strap events, reconnects and background refresh. On by default.
+    /// syncs on strap events, reconnects and background refresh. Off also pauses the standard 0x2A37
+    /// heart rate in the background (`StandardHRPause`), so the app can sleep. On by default.
     @Published var continuousSync: Bool {
         didSet {
             UserDefaults.standard.set(continuousSync, forKey: Self.continuousSyncKey)
             ble.setKeepRealtimeForData(continuousSync)
+            applyStandardHRPause(workoutRecording: workout.active != nil)
             debugLogger?.record(.state, "live HR in background \(continuousSync ? "on" : "off")")
         }
     }
@@ -173,6 +175,8 @@ final class AppModel: ObservableObject {
         self.backgroundSync = BackgroundSync(ble: ble, live: live) { d.object(forKey: liveHrKey) as? Bool ?? true }
         // Continuous sync is the baseline: hold the live stream open from launch (didSet doesn't run in init).
         ble.setKeepRealtimeForData(continuousSync)
+        // A background launch (Bluetooth restore, refresh) never runs exitLiveMode, so apply the pause now.
+        applyStandardHRPause(workoutRecording: false)
 
         // One store per process: BLEManager opens it (on Bluetooth poweredOn); the read side follows.
         ble.$openStore.compactMap { $0 }.sink { [weak self] store in
@@ -204,6 +208,7 @@ final class AppModel: ObservableObject {
             self.liveActivityWorkoutId = state?.workoutId
             // The value handed in, not `workout.active` (willSet): the clock runs only while recording in the foreground.
             if state == nil { self.stopWorkoutClock() } else if self.appActive, self.workoutClock == nil { self.startWorkoutClock() }
+            self.applyStandardHRPause(workoutRecording: state != nil)
         }.store(in: &cancellables)
         // Frames arrive while locked too, so the rest cues stay on time between HR samples.
         live.onFrameRouted = { [weak self] in self?.clockTick() }
@@ -318,6 +323,7 @@ final class AppModel: ObservableObject {
     func enterLiveMode() {
         appActive = true
         everForeground = true
+        applyStandardHRPause(workoutRecording: workout.active != nil)
         TestCardController.endExpired(model: self)
         ble.startRealtime()
         if liveMotion { ble.startLiveMotion() }
@@ -336,7 +342,14 @@ final class AppModel: ObservableObject {
         stopWorkoutClock()
         ble.stopLiveMotion()
         ble.stopRealtime()
+        applyStandardHRPause(workoutRecording: workout.active != nil)
         debugLogger?.record(.state, "live mode off")
+    }
+
+    /// Takes `workoutRecording` from the caller because the workout sink runs in willSet (see above).
+    private func applyStandardHRPause(workoutRecording: Bool) {
+        ble.setStandardHRPaused(StandardHRPause.shouldPause(
+            appActive: appActive, liveHrInBackground: continuousSync, workoutRecording: workoutRecording))
     }
 
     // MARK: - Strap

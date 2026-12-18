@@ -804,6 +804,8 @@ public final class BLEManager: NSObject, ObservableObject {
     /// preference intent; the effective want is window-gated through `continuousCaptureWantsNow()` when
     /// "overnight only" is on, re-derived at every arm site.
     private var keepRealtimeForData = false
+    /// noop-lite: 0x2A37 standard HR is unsubscribed on purpose (`StandardHRPause`); set by the app model.
+    private var standardHRPaused = false
     /// noop-lite: true while a recorded workout is active. The third input to `wantsRealtime`: it keeps
     /// live HR + R-R flowing with the phone locked even when Continuous sync is off. Intent, not link
     /// state: it survives a reconnect and is re-derived at every arm site like the other two.
@@ -3111,6 +3113,30 @@ public final class BLEManager: NSObject, ObservableObject {
         reconcileRealtime()
     }
 
+    /// noop-lite: pause (true) or resume (false) the 0x2A37 standard HR notifications. See `StandardHRPause`.
+    public func setStandardHRPaused(_ paused: Bool) {
+        guard paused != standardHRPaused else { return }
+        standardHRPaused = paused
+        log("Standard HR \(paused ? "paused (background, live HR off)" : "resumed")")
+        // A paused link is quiet by design: restart the watchdog's clock so the pause itself isn't a stall.
+        if paused { lastDataAt = Date() }
+        applyStandardHRPauseToLink()
+    }
+
+    /// Brings the 0x2A37 subscription in line with the pause. Also run by the keep-alive, which covers a
+    /// strap that bonds after the pause was asked for.
+    private func applyStandardHRPauseToLink() {
+        guard let p = peripheral, p.state == .connected, let c = heartRateCharacteristic else { return }
+        if isPausedStandardHR(c) {
+            if c.isNotifying {
+                p.setNotifyValue(false, for: c)
+                log("Notify paused \(c.uuid) (background, live HR off)")
+            }
+        } else if !c.isNotifying {
+            requestNotify(c, on: p, reason: "standard HR resumed")
+        }
+    }
+
     /// #477 (Settings): battery-% at/below which the offload cadence stretches while discharging (0 = off).
     /// Applies on the next re-arm; a live sync in flight is never interrupted.
     public func setLowBatteryOffloadThrottle(_ thresholdPct: Int) {
@@ -3444,6 +3470,7 @@ public final class BLEManager: NSObject, ObservableObject {
                               bonded: state.bonded, family: selectedModel.deviceFamily) else { return }
         flushStreamDiagnostics()
         if didBond { enableLiveNotifications(reason: "keepalive") }
+        applyStandardHRPauseToLink()
         // Liveness watchdog: if NOTHING has arrived for a while, the stream/link stalled.
         // Bounce the connection — the auto-rescan on disconnect re-bonds and resumes streaming.
         // #580 / #1414: the standard 0x2A37 HR profile keeps the link genuinely alive, but its packets can
@@ -3806,7 +3833,7 @@ public final class BLEManager: NSObject, ObservableObject {
         // #613: normally skip already-notifying chars (requestNotify would just log "already active" on
         // every keep-alive tick). On a restored session also pass them through so requestNotify can force a
         // real re-subscribe on the inherited-but-dead subscriptions.
-        for c in chars where !c.isNotifying || restoreNeedsResubscribe {
+        for c in chars where (!c.isNotifying || restoreNeedsResubscribe) && !isPausedStandardHR(c) {
             requestNotify(c, on: p, reason: reason)
         }
         // #490: a 5/MG's 0x2A19 battery READ is refused pre-bond (it fires in didDiscoverCharacteristicsFor,
@@ -4063,6 +4090,11 @@ public final class BLEManager: NSObject, ObservableObject {
         }
         p.setNotifyValue(true, for: c)
         log("Notify requested \(c.uuid) (\(reason))")
+    }
+
+    private func isPausedStandardHR(_ c: CBCharacteristic) -> Bool {
+        c.uuid == BLEManager.heartRateChar
+            && StandardHRPause.linkShouldBeQuiet(paused: standardHRPaused, bonded: state.bonded)
     }
 
     // MARK: Alarm API (M6 — additive; does NOT touch connect/offload/sync flows)
@@ -5204,7 +5236,7 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
                     }
                 default: break
                 }
-                requestNotify(c, on: peripheral, reason: "discovery")
+                if !isPausedStandardHR(c) { requestNotify(c, on: peripheral, reason: "discovery") }
             case BLEManager.disSerialChar, BLEManager.disHwRevChar, BLEManager.disFwRevChar,
                  BLEManager.disManufacturerChar, BLEManager.disModelNumberChar, BLEManager.disSwRevChar:
                 // #520: CAPTURE ONLY — the read is issued post-bond, and since #1635 ALSO on a suppressed
