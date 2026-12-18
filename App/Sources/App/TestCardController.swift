@@ -34,7 +34,7 @@ enum TestCardController {
         let age = model.map { now.timeIntervalSince($0.createdAt) }
         let kind = TestCardPlan.launchKind(modelAgeSeconds: age, everForeground: model?.everForeground ?? false)
         log(TestCardPlan.entryLine(source: source, launchKind: kind, modelAgeSeconds: age, appState: appState), model)
-        let plan = TestCardPlan.make(nextAlarm: model?.nextAlarmDate, now: now, calendar: .current)
+        let plan = TestCardPlan.make(nextAlarm: model?.nextOccurrence(now: now)?.fireAt, now: now, calendar: .current)
         let outcome = start(plan, model: model)
         if let model {
             log(TestCardPlan.linkLine(connected: model.live.connected, bonded: model.live.encryptedBond), model)
