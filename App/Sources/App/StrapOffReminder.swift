@@ -6,11 +6,9 @@ import Foundation
 @MainActor
 final class StrapOffReminder {
     static let identifier = "noopLite.reminder.strapOff"
-    static let title = "Strap is off"
-
-    static func body(delayMinutes: Int) -> String {
-        "\(delayMinutes) min off your wrist."
-    }
+    /// Title states the fact, body the one thing to do (Oskar, 2026-12-18: no title repeated in the body).
+    static func title(delayMinutes: Int) -> String { "Strap off for \(delayMinutes) min" }
+    static let body = "Put it back on to keep tracking."
 
     private var plan = StrapOffReminderPlan()
     /// The time of the newest wrist change seen, live or banked, so a replayed older one can't win.
@@ -80,8 +78,8 @@ final class StrapOffReminder {
         switch plan.decide(enabled: enabled, delayMinutes: delayMinutes, now: now) {
         case .schedule(let fireAt, let episodeStart):
             if let key = scheduledKey, key.episodeStart == episodeStart, key.delayMinutes == delayMinutes { return }
-            center.add(identifier: Self.identifier, title: Self.title,
-                       body: Self.body(delayMinutes: delayMinutes), at: fireAt)
+            center.add(identifier: Self.identifier, title: Self.title(delayMinutes: delayMinutes),
+                       body: Self.body, at: fireAt)
             scheduledFor = fireAt
             scheduledKey = (episodeStart, delayMinutes)
             log("Reminder: strap off, scheduled in \(Int(fireAt.timeIntervalSince(now).rounded())) s "
