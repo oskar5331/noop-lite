@@ -81,11 +81,11 @@ public enum LogLine {
     /// the zone, the seconds-since-launch and the channel. A line in another shape comes back unchanged.
     public static func glance(_ line: String) -> String {
         let parts = line.split(separator: " ", maxSplits: 3, omittingEmptySubsequences: false)
-        let timeStart = 11, timeEnd = 19   // "2026-12-18T13:52:04.123+02:00" -> "13:52:04"
-        guard parts.count == 4, parts[0].count > timeEnd, parts[1].hasPrefix("+"),
+        let timeStartChars = 11, timeEndChars = 19   // "2026-12-18T13:52:04.123+02:00" -> "13:52:04"
+        guard parts.count == 4, parts[0].count > timeEndChars, parts[1].hasPrefix("+"),
               LogChannel(rawValue: String(parts[2])) != nil else { return line }
         let stamp = parts[0]
-        let time = stamp[stamp.index(stamp.startIndex, offsetBy: timeStart)..<stamp.index(stamp.startIndex, offsetBy: timeEnd)]
+        let time = stamp[stamp.index(stamp.startIndex, offsetBy: timeStartChars)..<stamp.index(stamp.startIndex, offsetBy: timeEndChars)]
         return "\(time) \(parts[3])"
     }
 

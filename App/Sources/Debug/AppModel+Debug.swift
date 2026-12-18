@@ -35,6 +35,7 @@ extension AppModel {
 
     /// Debug log › Options › Floating Mark button; the change is logged like the other options.
     func setFloatingMark(_ on: Bool) {
+        objectWillChange.send()
         floatingMark.enabled = on
         if on { floatingMark.hiddenThisLaunch = false }
         debugLogger?.record(.state, "floating-mark \(on ? "on" : "off")")

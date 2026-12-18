@@ -8,7 +8,7 @@ import DebugLog
 struct DebugToolsView: View {
     @Environment(\.theme) private var theme
     @EnvironmentObject private var model: AppModel
-    @State private var testName = AppModel.debugTestPresets[0]
+    @State private var testName = AppModel.debugTestPresets.first { $0 == "Buzz" } ?? AppModel.debugTestPresets[0]
     @State private var openTest: String?
     @State private var noteFor: DebugLogger.MarkStamp?
     @State private var bugText = ""

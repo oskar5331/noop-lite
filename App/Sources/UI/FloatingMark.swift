@@ -34,7 +34,8 @@ private struct FloatingMarkLayer: View {
     @State private var copied = false
     @State private var logLines: [String] = []
 
-    /// Drag distance before a touch counts as a move, so a slightly shaky tap still marks.
+    /// Drag distance before a touch counts as a move, so a slightly shaky tap still marks. The drag runs
+    /// alongside tap and hold (not over them), so a hold opens the panel while the finger is still down.
     private static let dragStartPoints = ThemeSpace.s2
     /// Below this height the panel opens upward from the pill, above it downward.
     private static let screenMiddleFraction = 0.5
@@ -102,7 +103,7 @@ private struct FloatingMarkLayer: View {
         .offset(x: drag.width)
         .onTapGesture { mark() }
         .onLongPressGesture(minimumDuration: ComponentMetrics.floatingHoldSeconds) { openPanel() }
-        .highPriorityGesture(
+        .simultaneousGesture(
             DragGesture(minimumDistance: Self.dragStartPoints)
                 .onChanged { drag = $0.translation }
                 .onEnded { value in
