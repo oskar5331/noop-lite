@@ -122,4 +122,21 @@ extension ComponentMetrics {
     static let ringingStopHeight: CGFloat = 56
     /// A closing sheet needs about this long before a full-screen cover can present.
     static let sheetDismissSeconds: Double = 0.6
+
+    // Strap test (variant B boards)
+    /// Hub and "pushed page" rows with a title and a summary line.
+    static let navRowHeight: CGFloat = 68
+    /// Side padding inside the small row buttons (Set, Start, Read, ×1…).
+    static let pillButtonPadding: CGFloat = 14
+    /// Connection dot on the Strap test status card (larger than the status-line dot).
+    static let statusCardDot: CGFloat = 10
+    /// Floating Mark pill height and the held-open panel width.
+    static let floatingPillHeight: CGFloat = 52
+    static let floatingPanelWidth: CGFloat = 280
+    /// How many newest log lines the floating panel shows.
+    static let floatingPanelLogLines = 3
+    /// Hold time that opens the floating panel instead of marking.
+    static let floatingHoldSeconds: Double = 0.4
+    /// Lines the note field grows to before it scrolls.
+    static let noteFieldLines = 3
 }

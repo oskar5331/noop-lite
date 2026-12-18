@@ -38,7 +38,7 @@ struct WorkoutsView: View {
             summaries = await model.loadWorkoutSummaries()
             loadedAt = Date()
         }
-        .sheet(item: $opened) { WorkoutSummaryView(workoutId: $0.id).themed() }
+        .sheet(item: $opened) { WorkoutSummaryView(workoutId: $0.id).floatingMarkHost().themed() }
     }
 
     @ViewBuilder private var content: some View {

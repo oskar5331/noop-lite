@@ -59,6 +59,9 @@ struct DoubleTapDelaySummary: Equatable {
         "Double-tap test: \(count) taps, median \(Self.plain(medianSeconds)), worst \(Self.plain(worstSeconds))"
     }
 
+    /// `Median 0.6 s · worst 2.1 s`, the Strap test › Double-tap result line.
+    var delaysLine: String { "Median \(Self.plain(medianSeconds)) · worst \(Self.plain(worstSeconds))" }
+
     private static func signed(_ seconds: Double?) -> String {
         guard let seconds else { return "n/a" }
         return String(format: "%+.1f s", seconds)

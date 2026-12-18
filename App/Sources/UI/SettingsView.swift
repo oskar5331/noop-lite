@@ -15,7 +15,6 @@ struct SettingsView: View {
     @State private var exportFormat: Repository.ExportFormat = .csv
     @State private var exportRange: ExportRange = .month
     @State private var exportError: String?
-    @State private var logError: String?
     @State private var preparing = false
     @State private var shareFiles: SharedFiles?
     @State private var dbBytes: Int64?
@@ -170,21 +169,10 @@ struct SettingsView: View {
             }
             ValueRow(label: "Used on this iPhone",
                      value: dbBytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "--")
-            ActionRow(title: "Share strap log", action: shareLog)
-            if let logError { Text(logError).textStyle(ThemeType.callout).foregroundStyle(theme.danger) }
         } header: {
             GroupHeader("Home screen and storage")
         }
         .groupedRows()
-    }
-
-    private func shareLog() {
-        logError = nil
-        do {
-            shareFiles = SharedFiles(urls: [try model.exportLogFile()])
-        } catch {
-            logError = error.localizedDescription
-        }
     }
 
     // MARK: Experiments

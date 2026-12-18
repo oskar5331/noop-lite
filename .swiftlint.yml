@@ -91,6 +91,7 @@ included:
   - AppTests/WorkoutRealtimeTests.swift
   - AppTests/WorkoutRecorderTests.swift
   - AppTests/DoubleTapTestTests.swift
+  - AppTests/FloatingMarkSettingsTests.swift
   - AppTests/LiveActivityUpdatePolicyTests.swift
   - Packages/WhoopProtocol/Sources/WhoopProtocol/AlarmPlanner.swift
   - Packages/WhoopProtocol/Tests/WhoopProtocolTests/AlarmPlannerTests.swift

@@ -2,27 +2,15 @@ import SwiftUI
 import UIKit
 import DebugLog
 
-/// Strap test → Tools → Debug log: the debug sections on their own grouped-list screen.
+/// Strap test › Tools › Debug log (the Debug log board): Record, Share with Claude, Options, Storage.
+/// Everything here writes only the debug log folder; it never changes how the strap is handled (the
+/// optional confirm buzz is the probe's existing x1 buzz).
 struct DebugToolsView: View {
     @Environment(\.theme) private var theme
-
-    var body: some View {
-        List { DebugToolsSections() }
-            .groupedList()
-            .navigationTitle("Debug log")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(theme.bg, for: .navigationBar)
-    }
-}
-
-/// Strap test → Debug: markers, test steps, notes, detail level, share/copy/clear and bug report.
-/// Everything here writes only the debug log folder; it never changes how the strap is handled.
-struct DebugToolsSections: View {
     @EnvironmentObject private var model: AppModel
-    @State private var testName = AppModel.debugTestPresets[0]
+    @State private var testName = AppModel.debugTestPresets.first { $0 == "Buzz" } ?? AppModel.debugTestPresets[0]
     @State private var openTest: String?
-    @State private var noteText = ""
-    @State private var showNote = false
+    @State private var noteFor: DebugLogger.MarkStamp?
     @State private var bugText = ""
     @State private var showBug = false
     @State private var confirmClear = false
@@ -33,112 +21,149 @@ struct DebugToolsSections: View {
     @State private var verbose = false
 
     var body: some View {
-        Group {
-            markSection
+        List {
+            Section {
+                PageIntro("Records what the app and strap do, so a problem can be found later. "
+                          + "Nothing here changes how the strap works.")
+            }
+            recordSection
             testSection
+            shareSection
             optionsSection
-            filesSection
+            storageSection
         }
+        .groupedList()
+        .listSectionSpacing(.compact)
+        .navigationTitle("Debug log")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(theme.bg, for: .navigationBar)
+        .onAppear {
+            verbose = model.debugLogger?.verbose ?? false
+            openTest = model.debugLogger?.openTestName
+            stats = model.debugLogger?.stats()
+        }
+        .sheet(item: $noteFor) { MarkNoteSheet(mark: $0).themed() }
+        .sheet(item: $shareFile) { f in ActivitySheet(items: [f.url]) }
     }
 
-    private var markSection: some View {
+    // MARK: Record
+
+    private var recordSection: some View {
         Section {
-            Button {
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                model.debugMark()
-            } label: {
-                Label("Mark", systemImage: "flag.fill").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.primary)
-            // Presentations hang off concrete rows, not the Group: on a Group inside a List they are
-            // copied onto every section (Oskar's 2026-12-17 log had no NOTE lines after using notes).
-            .onAppear {
-                verbose = model.debugLogger?.verbose ?? false
-                openTest = model.debugLogger?.openTestName
-                stats = model.debugLogger?.stats()
-            }
-            ActionRow(title: "Add note…") { noteText = ""; showNote = true }
-                .alert("Add note", isPresented: $showNote) {
-                    TextField("What happened?", text: $noteText)
-                    Button("Save") { model.debugNote(noteText) }
-                    Button("Cancel", role: .cancel) {}
+            VStack(spacing: ThemeSpace.s2) {
+                Button {
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    noteFor = model.debugMark()
+                } label: {
+                    Label("Mark", systemImage: "flag.fill").frame(maxWidth: .infinity)
                 }
-            ActionRow(title: "Capture bug report") { bugText = ""; showBug = true }
-                .disabled(busy)
-                .alert("Capture bug report", isPresented: $showBug) {
-                    TextField("What happened? (optional)", text: $bugText)
-                    Button("Share") { share(bug: bugText) }
-                    Button("Cancel", role: .cancel) {}
-                }
-        } header: {
-            GroupHeader("Debug")
-        } footer: {
-            GroupFooter("Tap Mark the moment something happens.")
-        }
+                .buttonStyle(.primary)
+                Text("Marks the moment, then asks for an optional note.\nBoth carry the same number.")
+                    .textStyle(ThemeType.footnote.regular).foregroundStyle(theme.inkMuted)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+            }
+            .padding(.vertical, ThemeSpace.s3)
+        } header: { GroupHeader("Record") }
         .groupedRows()
     }
 
     private var testSection: some View {
         Section {
             if let openTest {
-                ValueRow(label: "Running", value: openTest)
+                DetailRow("Test step: \(openTest)", detail: "Running. End it with what you saw.")
                 HStack(spacing: ThemeSpace.s2) {
-                    Button("OK") { end("ok") }.buttonStyle(.secondary)
-                    Button("Fail") { end("fail") }.buttonStyle(.secondary)
-                    Button("Unsure") { end("unsure") }.buttonStyle(.secondary)
+                    Button("OK") { end("ok") }.buttonStyle(.pill(.plain, fill: true))
+                    Button("Fail") { end("fail") }.buttonStyle(.pill(.plain, fill: true))
+                    Button("Unsure") { end("unsure") }.buttonStyle(.pill(.plain, fill: true))
                 }
             } else {
-                Picker("Test", selection: $testName) {
-                    ForEach(AppModel.debugTestPresets, id: \.self) { Text($0) }
-                }
-                ActionRow(title: "Start test") {
-                    model.debugStartTest(testName)
-                    openTest = testName
+                DetailRow("Test step", detail: "Brackets a test: start, then OK, Fail or Unsure.") {
+                    Menu {
+                        Picker("Test", selection: $testName) {
+                            ForEach(AppModel.debugTestPresets, id: \.self) { Text($0) }
+                        }
+                    } label: {
+                        Text("\(testName) ▾").lineLimit(1)
+                    }
+                    .buttonStyle(.pill(.muted))
+                    Button("Start") {
+                        model.debugStartTest(testName)
+                        openTest = testName
+                    }
+                    .buttonStyle(.pill)
                 }
             }
-        } header: {
-            GroupHeader("Test steps")
         }
         .groupedRows()
     }
+
+    // MARK: Share with Claude
+
+    private var shareSection: some View {
+        Section {
+            DetailRow("Copy recent log", detail: "Running test, or the last 30 min. Paste into chat.") {
+                Button(copied ? "Copied" : "Copy") {
+                    UIPasteboard.general.string = model.debugLogger?.clipboardText()
+                    copied = true
+                }
+                .buttonStyle(.pill)
+            }
+            DetailRow("Share full log", detail: "Every saved session, up to 10 MB, as one text file.") {
+                Button("Share") { share(bug: nil) }.buttonStyle(.pill).disabled(busy)
+            }
+            DetailRow("Report a problem", detail: "Full log plus what you saw and the app's state right now.") {
+                Button("Report") { bugText = ""; showBug = true }.buttonStyle(.pill).disabled(busy)
+            }
+            .alert("Report a problem", isPresented: $showBug) {
+                TextField("What happened? (optional)", text: $bugText)
+                Button("Share") { share(bug: bugText) }
+                Button("Cancel", role: .cancel) {}
+            }
+        } header: {
+            GroupHeader("Share with Claude")
+        } footer: {
+            GroupFooter("Serials and Bluetooth addresses are masked. Your health data export stays in "
+                        + "Settings › Export.")
+        }
+        .groupedRows()
+    }
+
+    // MARK: Options
 
     private var optionsSection: some View {
         Section {
-            Toggle("Verbose (full frame bytes)", isOn: $verbose)
+            DetailToggle(title: "Floating Mark button", detail: "Off by default. When on, Mark shows on every screen.",
+                         isOn: Binding(get: { model.floatingMark.enabled }, set: { model.setFloatingMark($0) }))
+            DetailToggle(title: "Full frame bytes", detail: "Bigger logs. Turn on when asked.", isOn: $verbose)
                 .onChange(of: verbose) { _, on in model.debugLogger?.verbose = on }
-            Toggle("Buzz strap to confirm", isOn: Binding(get: { model.confirmBuzz },
-                                                          set: { model.confirmBuzz = $0 }))
-        } footer: {
-            GroupFooter("Leave confirm buzz off during buzz tests.")
-        }
+            DetailToggle(title: "Buzz to confirm",
+                         detail: "One short buzz when a mark or alarm change reaches the strap. Keep off in buzz tests.",
+                         isOn: Binding(get: { model.confirmBuzz }, set: { model.confirmBuzz = $0 }))
+        } header: { GroupHeader("Options") }
         .groupedRows()
     }
 
-    private var filesSection: some View {
+    // MARK: Storage
+
+    private var storageSection: some View {
         Section {
-            ActionRow(title: "Copy to clipboard") {
-                UIPasteboard.general.string = model.debugLogger?.clipboardText()
-                copied = true
+            ValueRow(label: "Logs on this phone", value: stats.map {
+                "\(ByteCountFormatter.string(fromByteCount: Int64($0.bytes), countStyle: .file)) · "
+                    + "\($0.sessions) \($0.sessions == 1 ? "session" : "sessions")"
+            } ?? "--")
+            DetailRow("Clear debug logs", detail: "Health data is not touched.", titleColor: theme.danger) {
+                Button("Clear") { confirmClear = true }.buttonStyle(.pill(.danger))
             }
-            ActionRow(title: "Share log file") { share(bug: nil) }.disabled(busy)
-                .sheet(item: $shareFile) { f in ActivitySheet(items: [f.url]) }
-            ActionRow(title: "Clear debug logs", destructive: true) { confirmClear = true }
-                .confirmationDialog("Clear debug logs?", isPresented: $confirmClear, titleVisibility: .visible) {
-                    Button("Clear", role: .destructive) {
-                        model.debugLogger?.clearAll()
-                        stats = model.debugLogger?.stats()
-                    }
-                } message: {
-                    Text("Deletes debug logs only. Your health data is not affected.")
+            .confirmationDialog("Clear debug logs?", isPresented: $confirmClear, titleVisibility: .visible) {
+                Button("Clear", role: .destructive) {
+                    model.debugLogger?.clearAll()
+                    stats = model.debugLogger?.stats()
                 }
-            if let stats {
-                ValueRow(label: "Logs on device",
-                         value: "\(ByteCountFormatter.string(fromByteCount: Int64(stats.bytes), countStyle: .file)), \(stats.sessions) sessions")
+            } message: {
+                Text("Deletes debug logs only. Your health data is not affected.")
             }
-        } footer: {
-            GroupFooter(copied ? "Copied: the running test, or the last 30 minutes. Share the file for everything."
-                        : "Logs stay on this phone until you share them. Serials and Bluetooth addresses are masked.")
-        }
+        } header: { GroupHeader("Storage") }
         .groupedRows()
     }
 
@@ -153,6 +178,72 @@ struct DebugToolsSections: View {
             shareFile = await model.debugExport(bugReport: bug).map(SharedFile.init)
             stats = model.debugLogger?.stats()
             busy = false
+        }
+    }
+}
+
+extension DebugLogger.MarkStamp: Identifiable {
+    var id: Int { number }
+}
+
+/// The sheet after Mark (the Mark board): the mark is already saved; an optional note is logged as
+/// `NOTE #N (+15 s): text` with the same N.
+struct MarkNoteSheet: View {
+    @Environment(\.theme) private var theme
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var model: AppModel
+    let mark: DebugLogger.MarkStamp
+    @State private var text = ""
+    @State private var logLines: [String] = []
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ThemeSpace.s4) {
+            HStack(spacing: ThemeSpace.s2) {
+                StateChip(text: "Mark #\(mark.number)")
+                Text("\(AppModel.logTimeFormatter.string(from: mark.at)), saved")
+                    .textStyle(ThemeType.callout).foregroundStyle(theme.inkMuted)
+            }
+            VStack(alignment: .leading, spacing: ThemeSpace.s2) {
+                Text("What happened?").textStyle(ThemeType.value).foregroundStyle(theme.ink)
+                TextField("", text: $text, axis: .vertical)
+                    .lineLimit(ComponentMetrics.noteFieldLines, reservesSpace: true)
+                    .focused($focused)
+                    .textStyle(ThemeType.body)
+                    .foregroundStyle(theme.ink)
+                    .padding(ThemeSpace.s3)
+                    .background(theme.bg, in: RoundedRectangle(cornerRadius: ThemeRadius.md, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: ThemeRadius.md, style: .continuous)
+                        .strokeBorder(theme.surface2, lineWidth: ComponentMetrics.hairline))
+                    .accessibilityLabel("What happened?")
+                Text("Optional. The mark is already in the log.")
+                    .textStyle(ThemeType.footnote.regular).foregroundStyle(theme.inkMuted)
+            }
+            HStack(spacing: ThemeSpace.s2) {
+                Button("Skip") { dismiss() }.buttonStyle(.pill(.plain, fill: true))
+                Button("Save note") {
+                    model.debugNote(text, for: mark)
+                    dismiss()
+                }
+                .buttonStyle(.pill(.accent, fill: true))
+                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            if !logLines.isEmpty {
+                VStack(alignment: .leading, spacing: ThemeSpace.s2) {
+                    GroupHeader("In the log")
+                    EventLog(lines: logLines)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, ThemeSpace.s5)
+        .padding(.top, ThemeSpace.s6)
+        .background(theme.surface.ignoresSafeArea())
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .onAppear {
+            logLines = model.debugLogger?.glanceLines(ComponentMetrics.floatingPanelLogLines) ?? []
+            focused = true
         }
     }
 }
