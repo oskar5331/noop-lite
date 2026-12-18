@@ -10,6 +10,7 @@ final class WorkoutRecorderTests: XCTestCase {
     private final class Calls {
         var realtime: [Bool] = []
         var buzzes: [Int] = []
+        var shortBuzzes = 0
         var syncs = 0
         var logs: [String] = []
     }
@@ -29,6 +30,7 @@ final class WorkoutRecorderTests: XCTestCase {
         let recorder = WorkoutRecorder(
             store: openStore, defaults: defaults, deviceId: { "test-whoop" },
             setRealtime: { calls.realtime.append($0) }, buzz: { calls.buzzes.append($0) },
+            shortBuzz: { calls.shortBuzzes += 1 },
             requestSync: { calls.syncs += 1 }, log: { calls.logs.append($0) })
         return Rig(recorder: recorder, store: openStore, calls: calls, defaults: defaults)
     }
@@ -112,10 +114,12 @@ final class WorkoutRecorderTests: XCTestCase {
         await rig.recorder.start(setup: setup(rest: 30), activity: nil, now: t0)
         await rig.recorder.mark(source: .button, strapTs: nil, now: t0)
         for second in 0...31 { rig.recorder.tick(now: t0.addingTimeInterval(Double(second)), bpm: nil) }
-        XCTAssertEqual(rig.calls.buzzes, [1, 1, 1, 1, 3])
+        XCTAssertEqual(rig.calls.shortBuzzes, 4, "10, 5, 3 and 2 s: one short buzz each")
+        XCTAssertEqual(rig.calls.buzzes, [3])
+        XCTAssertNil(rig.recorder.restRemaining, "a finished rest hides its countdown")
         let cueLogs = rig.calls.logs.filter { $0.hasPrefix("Workout: rest cue") }
-        XCTAssertEqual(cueLogs, ["Workout: rest cue 10 s, buzz x1", "Workout: rest cue 5 s, buzz x1",
-                                 "Workout: rest cue 3 s, buzz x1", "Workout: rest cue 2 s, buzz x1",
+        XCTAssertEqual(cueLogs, ["Workout: rest cue 10 s, short buzz", "Workout: rest cue 5 s, short buzz",
+                                 "Workout: rest cue 3 s, short buzz", "Workout: rest cue 2 s, short buzz",
                                  "Workout: rest cue 1 s, buzz x3"])
     }
 

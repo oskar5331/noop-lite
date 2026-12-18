@@ -108,6 +108,11 @@ public enum HapticStepEncoder {
 }
 
 extension MaverickHaptics {
+    /// A short single buzz: the canonical buzz effect (47) without its 240 ms trailing pause (152). The
+    /// full pair took 0.64-1.0 s on a 5.0, so a cue 1 s later was sometimes rejected while it still played
+    /// (workout rest countdown, 2026-12-18 log); this one ends well inside the 1 s gap.
+    public static let shortBuzzSteps: [HapticStep] = [.effect(47)]
+
     /// RUN_HAPTIC_PATTERN_MAVERICK, the 5/MG haptic command number (19).
     public static let runHapticPatternCommand: UInt8 = 0x13
 

@@ -53,8 +53,22 @@ struct WorkoutSetupView: View {
 
     private var placementSection: some View {
         Section {
-            SegmentedControl(label: "Strap placement", options: WorkoutPlacement.allCases, title: \.displayName,
-                             selection: $setup.placement)
+            // One row per choice (not a segmented control): four labels didn't fit one row (Oskar, runs 77 and 110).
+            ForEach(WorkoutPlacement.allCases, id: \.self) { placement in
+                Button {
+                    setup.placement = placement
+                } label: {
+                    HStack {
+                        Text(placement.displayName).foregroundStyle(theme.ink)
+                        Spacer()
+                        if setup.placement == placement {
+                            Image(systemName: "checkmark").foregroundStyle(theme.accent)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .accessibilityAddTraits(setup.placement == placement ? .isSelected : [])
+            }
         } header: {
             GroupHeader("Strap placement")
         }
