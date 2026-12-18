@@ -42,6 +42,8 @@ final class AppModel: ObservableObject {
     /// Lock Screen / Dynamic Island banner while a workout records.
     let workoutLiveActivity: WorkoutLiveActivityController
     let doubleTapTest: DoubleTapTest
+    /// BGAppRefreshTask + background-task assertions around background offloads, and their log.
+    let backgroundSync: BackgroundSync
     private let doubleTapNotifier: DoubleTapNotifier
 
     /// The strap family the user pairs. noop-lite targets WHOOP 5.0, so that is the default.
@@ -82,13 +84,15 @@ final class AppModel: ObservableObject {
     }
     /// Fires at the slot test's end time to put the alarm list back if the user never taps End test.
     var slotTestEndTimer: Timer?
-    /// Continuous sync (the baseline): live heart rate + beat-to-beat stay on in the background too, so
-    /// every beat is banked, and history is pulled every 5 minutes. On by default.
+    /// Settings → "Live HR in background" (stored as continuous sync): live heart rate + beat-to-beat
+    /// stay on in the background too, so every beat is banked. Off releases the stream when the app
+    /// leaves the foreground (`exitLiveMode`) and `enterLiveMode` re-arms it on return; history still
+    /// syncs on strap events, reconnects and background refresh. On by default.
     @Published var continuousSync: Bool {
         didSet {
             UserDefaults.standard.set(continuousSync, forKey: Self.continuousSyncKey)
             ble.setKeepRealtimeForData(continuousSync)
-            debugLogger?.record(.state, "continuous sync \(continuousSync ? "on" : "off")")
+            debugLogger?.record(.state, "live HR in background \(continuousSync ? "on" : "off")")
         }
     }
     /// Live mode extra: the strap's 100 Hz motion sensor streams while the app is open. On by default.
@@ -156,6 +160,8 @@ final class AppModel: ObservableObject {
         self.workoutLiveActivity = WorkoutLiveActivityController(log: log)
         self.doubleTapTest = DoubleTapTest(defaults: d)
         self.doubleTapNotifier = DoubleTapNotifier(log: log)
+        let liveHrKey = Self.continuousSyncKey
+        self.backgroundSync = BackgroundSync(ble: ble, live: live) { d.object(forKey: liveHrKey) as? Bool ?? true }
         // Continuous sync is the baseline: hold the live stream open from launch (didSet doesn't run in init).
         ble.setKeepRealtimeForData(continuousSync)
 

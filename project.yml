@@ -37,7 +37,9 @@ targets:
         NoopBuildRun: $(NOOP_BUILD_RUN)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        UIBackgroundModes: [bluetooth-central]
+        UIBackgroundModes: [bluetooth-central, fetch]
+        # BackgroundSyncScheduler.taskIdentifierSuffix; the app registers it at launch.
+        BGTaskSchedulerPermittedIdentifiers: [$(PRODUCT_BUNDLE_IDENTIFIER).bgsync]
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
         NSAlarmKitUsageDescription: "Rings your phone if the strap alarm isn't stopped."

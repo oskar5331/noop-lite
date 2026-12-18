@@ -38,6 +38,10 @@ included:
   - App/Widgets
   - App/Shared
   - App/Sources/App/DoubleTapNotifier.swift
+  - App/Sources/App/BackgroundSync.swift
+  - App/Sources/App/BackgroundSyncScheduler.swift
+  - App/Sources/App/SyncWakeLog.swift
+  - AppTests/BackgroundSyncTests.swift
   - App/Sources/App/AlarmBook.swift
   - App/Sources/App/AlarmRefresh.swift
   - App/Sources/App/AlarmMirror.swift
