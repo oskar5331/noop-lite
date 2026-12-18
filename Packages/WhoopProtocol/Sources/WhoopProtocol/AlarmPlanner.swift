@@ -79,10 +79,11 @@ public struct LoadedAlarms: Codable, Equatable, Sendable {
 public enum AlarmPlanner {
     /// How far ahead occurrences are searched; 8 covers a full week plus today's already-passed time.
     public static let lookaheadDays = 8
-    /// Never rewrite while an alarm is about to ring.
-    public static let rewriteGuardBeforeSeconds: TimeInterval = 120
-    /// A standard buzz lasts 30 s and a rewrite during it is untested.
-    public static let rewriteGuardAfterSeconds: TimeInterval = 60
+    /// Never rewrite while an alarm is about to ring. A DISABLE + SET takes about a second; 120 s held every
+    /// write back when alarms sat 1-3 min apart (field test 2026-12-17), so the margin stays small.
+    public static let rewriteGuardBeforeSeconds: TimeInterval = 30
+    /// A standard buzz lasts 30 s and a rewrite during it is untested; 5 s covers phone/strap clock skew.
+    public static let rewriteGuardAfterSeconds: TimeInterval = 35
     /// The owner wants time to open the app before coverage ends.
     public static let reminderLeadSeconds: TimeInterval = 10_800
     private static let secondsPerDay: TimeInterval = 86_400
@@ -90,7 +91,7 @@ public enum AlarmPlanner {
     private static let minutesPerHour = 60
     private static let minutesPerDay = 1_440
 
-    static func sameMinute(_ a: Date, _ b: Date) -> Bool {
+    public static func sameMinute(_ a: Date, _ b: Date) -> Bool {
         minuteKey(a) == minuteKey(b)
     }
 
@@ -177,10 +178,20 @@ public enum AlarmPlanner {
 
     public static func alarmsNotSet(alarms: [StrapAlarm], loaded: LoadedAlarms?, now: Date,
                                     calendar: Calendar) -> Bool {
-        guard let next = occurrences(of: alarms, after: now, limit: 1, calendar: calendar).first else {
-            return false
+        // Every wanted ring in the lookahead, not just the six planned: a ring pushed past the plan is still wanted.
+        let wanted = occurrences(of: alarms, after: now, limit: .max, calendar: calendar)
+        if let next = wanted.first, !(loaded?.contains(fireAt: next.fireAt) ?? false) { return true }
+        return heldStaleRing(wanted: wanted, loaded: loaded, now: now)
+    }
+
+    /// A ring the strap still holds that the list no longer wants (skipped, switched off or deleted while away)
+    /// buzzes anyway.
+    private static func heldStaleRing(wanted: [AlarmOccurrence], loaded: LoadedAlarms?, now: Date) -> Bool {
+        let wantedMinutes = Set(wanted.map { minuteKey($0.fireAt) })
+        return (loaded?.slots ?? []).contains { slot in
+            let fire = slot.occurrence.fireAt
+            return fire > now && !wantedMinutes.contains(minuteKey(fire))
         }
-        return !(loaded?.contains(fireAt: next.fireAt) ?? false)
     }
 
     public static func reminderDate(alarms: [StrapAlarm], loaded: LoadedAlarms?, now: Date,

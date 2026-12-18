@@ -59,23 +59,25 @@ final class HapticStepTests: XCTestCase {
         }
     }
 
-    func testRepeatingRowsGetTheLoopLeadIn() {
+    func testRepeatingRowsGetTheLoopGapAndLeadIn() {
         let row: [HapticStep] = [.effect(1), .pause(ms: 300), .effect(1), .pause(ms: 300), .effect(1), .effect(47)]
-        XCTAssertEqual(Array(MaverickHaptics.customBuzz(steps: row, plays: 3)[1...8]), [129, 1, 158, 1, 158, 1, 47, 0])
+        XCTAssertEqual(Array(MaverickHaptics.customBuzz(steps: row, plays: 3)[1...8]), [129, 1, 158, 1, 158, 1, 47, 158])
         XCTAssertEqual(Array(MaverickHaptics.customBuzz(steps: row, plays: 1)[1...8]), [1, 158, 1, 158, 1, 47, 0, 0])
-        XCTAssertEqual(AlarmHapticPattern.custom(steps: row, loops: true).effects, [129, 1, 158, 1, 158, 1, 47, 0])
+        XCTAssertEqual(AlarmHapticPattern.custom(steps: row, loops: true).effects, [129, 1, 158, 1, 158, 1, 47, 158])
         XCTAssertEqual(AlarmHapticPattern.custom(steps: row, loops: false).effects, [1, 158, 1, 158, 1, 47, 0, 0])
-        // Already starts with a pause: unchanged.
-        XCTAssertEqual(HapticStepEncoder.loopSafe([.pause(ms: 50), .effect(47)]), [.pause(ms: 50), .effect(47)])
+        // Already starts and ends with a pause: unchanged.
+        XCTAssertEqual(HapticStepEncoder.loopSafe([.pause(ms: 50), .effect(47), .pause(ms: 100)]),
+                       [.pause(ms: 50), .effect(47), .pause(ms: 100)])
         // No free slot: written as is.
         let full = [HapticStep](repeating: .effect(47), count: HapticStepEncoder.slotCount)
         XCTAssertEqual(HapticStepEncoder.loopSafe(full), full)
         XCTAssertEqual(HapticStepEncoder.loopSafe([]), [])
-        // Seven steps fill the eighth slot with the lead-in.
+        // One free slot: the gap wins over the lead-in.
         let seven = [HapticStep](repeating: .effect(1), count: 7)
-        XCTAssertEqual(HapticStepEncoder.loopSafe(seven), [.pause(ms: 10)] + seven)
+        XCTAssertEqual(HapticStepEncoder.loopSafe(seven), seven + [.pause(ms: 300)])
         // An effect the encoder drops doesn't count: the row really starts with the pause.
-        XCTAssertEqual(HapticStepEncoder.loopSafe([.effect(118), .pause(ms: 300), .effect(1)]), [.pause(ms: 300), .effect(1)])
+        XCTAssertEqual(HapticStepEncoder.loopSafe([.effect(118), .pause(ms: 300), .effect(1)]),
+                       [.pause(ms: 300), .effect(1), .pause(ms: 300)])
         XCTAssertEqual(HapticStepEncoder.loopSafe([.effect(118)]), [])
     }
 

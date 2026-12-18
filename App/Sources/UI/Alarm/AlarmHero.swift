@@ -10,7 +10,7 @@ struct AlarmHeroContent: Equatable {
     let canSkip: Bool
 }
 
-/// "Next alarm", the big time with Skip (Power for a one-off) and Edit beside it, then the day and countdown.
+/// "Next alarm", the big time with Skip (Power for a one-off) and Edit beside it, then "day · countdown".
 struct AlarmHero: View {
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -52,8 +52,11 @@ struct AlarmHero: View {
                     IconButton(systemImage: "pencil", label: "Edit alarm", action: onEdit)
                 }
             }
-            Text(content.day).textStyle(ThemeType.headline)
-            Text(content.countdown).textStyle(ThemeType.callout).foregroundStyle(theme.inkMuted)
+            // One line, as on the mockup: "Today · in 4 min".
+            Text("\(Text(content.day).foregroundStyle(theme.ink)) · \(content.countdown)")
+                .textStyle(ThemeType.callout)
+                .foregroundStyle(theme.inkMuted)
+                .lineLimit(1)
         }
     }
 

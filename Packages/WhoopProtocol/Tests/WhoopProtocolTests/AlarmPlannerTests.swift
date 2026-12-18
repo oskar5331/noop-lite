@@ -107,10 +107,12 @@ final class AlarmPlannerTests: XCTestCase {
         let slot = PlannedSlot(slotId: 1, occurrence: AlarmOccurrence(fireAt: fire, alarmIds: [], crescendo: false))
         let held = LoadedAlarms(slots: [slot], writtenAt: fire)
         XCTAssertFalse(AlarmPlanner.isRewriteBlocked(loaded: nil, now: fire))
-        XCTAssertTrue(AlarmPlanner.isRewriteBlocked(loaded: held, now: fire.addingTimeInterval(-119)))
-        XCTAssertFalse(AlarmPlanner.isRewriteBlocked(loaded: held, now: fire.addingTimeInterval(-121)))
-        XCTAssertTrue(AlarmPlanner.isRewriteBlocked(loaded: held, now: fire.addingTimeInterval(59)))
-        XCTAssertFalse(AlarmPlanner.isRewriteBlocked(loaded: held, now: fire.addingTimeInterval(61)))
+        XCTAssertTrue(AlarmPlanner.isRewriteBlocked(loaded: held, now: fire.addingTimeInterval(-29)))
+        XCTAssertFalse(AlarmPlanner.isRewriteBlocked(loaded: held, now: fire.addingTimeInterval(-31)))
+        XCTAssertTrue(AlarmPlanner.isRewriteBlocked(loaded: held, now: fire.addingTimeInterval(34)))
+        XCTAssertFalse(AlarmPlanner.isRewriteBlocked(loaded: held, now: fire.addingTimeInterval(36)))
+        // Field test 2026-12-17: alarms 3 min apart; one minute after a ring the next edit must get through.
+        XCTAssertFalse(AlarmPlanner.isRewriteBlocked(loaded: held, now: fire.addingTimeInterval(60)))
     }
 
     func testAlarmsNotSet() {
@@ -124,6 +126,41 @@ final class AlarmPlannerTests: XCTestCase {
         XCTAssertTrue(AlarmPlanner.alarmsNotSet(alarms: [a], loaded: loaded(other, at: monday8), now: monday8,
                                                 calendar: calendar))
         XCTAssertFalse(AlarmPlanner.alarmsNotSet(alarms: [], loaded: nil, now: monday8, calendar: calendar))
+    }
+
+    func testAlarmsNotSetWhenTheStrapStillHoldsAnUnwantedRing() {
+        let first = alarm(1, minutes: 420, weekdays: allWeek)
+        let second = alarm(2, minutes: 600, weekdays: allWeek)
+        let both = AlarmPlanner.plan(alarms: [first, second], now: monday8, calendar: calendar)
+        let held = loaded(both, at: monday8)
+        // Second switched off while away: the next ring (first) is held, but the strap would still buzz at 10:00.
+        var off = second
+        off.enabled = false
+        XCTAssertTrue(AlarmPlanner.alarmsNotSet(alarms: [first, off], loaded: held, now: monday8, calendar: calendar))
+        // Deleted, every alarm gone: the held rings still buzz.
+        XCTAssertTrue(AlarmPlanner.alarmsNotSet(alarms: [], loaded: held, now: monday8, calendar: calendar))
+        // A ring that already passed is not stale.
+        XCTAssertFalse(AlarmPlanner.alarmsNotSet(alarms: [first, second], loaded: held,
+                                                 now: monday8.addingTimeInterval(3_600), calendar: calendar))
+    }
+
+    func testARingPushedPastThePlanIsNotStale() {
+        let daily = alarm(1, minutes: 420, weekdays: allWeek)
+        let held = loaded(AlarmPlanner.plan(alarms: [daily], now: monday8, calendar: calendar), at: monday8)
+        XCTAssertEqual(held.slots.count, 6)
+        // Added offline for Tuesday 08:00: the next ring (Tue 07:00) is held, and Sunday's held ring is only
+        // pushed past the six planned slots, still wanted, so no card.
+        let extra = alarm(2, minutes: 480, weekdays: [3])
+        XCTAssertFalse(AlarmPlanner.alarmsNotSet(alarms: [daily, extra], loaded: held, now: monday8,
+                                                 calendar: calendar))
+        // Deleted offline: a held Sunday 21:00 ring no alarm wants any more still buzzes, so the card shows.
+        let weekly = alarm(3, minutes: 21 * 60, weekdays: [1])
+        let sunday = PlannedSlot(slotId: 6, occurrence: AlarmOccurrence(fireAt: date(2027, 3, 7, 21, 0),
+                                                                        alarmIds: [weekly.id], crescendo: false))
+        let heldWeekly = LoadedAlarms(slots: Array(held.slots.prefix(5)) + [sunday], writtenAt: monday8)
+        XCTAssertFalse(AlarmPlanner.alarmsNotSet(alarms: [daily, weekly], loaded: heldWeekly, now: monday8,
+                                                 calendar: calendar))
+        XCTAssertTrue(AlarmPlanner.alarmsNotSet(alarms: [daily], loaded: heldWeekly, now: monday8, calendar: calendar))
     }
 
     func testReminderThreeHoursBeforeLastLoaded() {

@@ -15,7 +15,7 @@ enum AlarmRefreshDecision: Equatable {
 
     /// Margin past the guard window so the retry lands outside it, not on its edge.
     static let retryMarginSeconds: TimeInterval = 1
-    /// Past the 60 s post-fire guard, so the refresh after an alarm fired is not blocked.
+    /// Past the post-fire guard (`AlarmPlanner.rewriteGuardAfterSeconds`), so the refresh after an alarm fired is not blocked.
     static let afterFireRefreshSeconds: TimeInterval = 90
 
     static func decide(slotTestActive: Bool, plan: AlarmSlotPlan, loaded: LoadedAlarms?,
@@ -40,13 +40,23 @@ enum AlarmRefreshDecision: Equatable {
     }
 
     /// When the app should look at the alarms again while it runs: the guard end if blocked, else just after the
-    /// next held alarm fires (when its slot has gone and the list needs refilling).
-    static func nextWake(decision: AlarmRefreshDecision, loaded: LoadedAlarms?, now: Date) -> Date? {
-        if case .blocked(let retryAt) = decision { return retryAt }
-        return (loaded?.slots ?? [])
-            .map { $0.occurrence.fireAt.addingTimeInterval(afterFireRefreshSeconds) }
-            .filter { $0 > now }
-            .min()
+    /// next held alarm fires (when its slot has gone and the list needs refilling). A ringing alarm's window end
+    /// counts too: its slot leaves `LoadedAlarms` at the rewrite after the guard, long before the ring ends.
+    static func nextWake(decision: AlarmRefreshDecision, loaded: LoadedAlarms?, ringing: AlarmOccurrence? = nil,
+                         now: Date) -> Date? {
+        let ringEnd = ringing.map {
+            $0.fireAt.addingTimeInterval(AlarmAftermath.ringingWindowSeconds + retryMarginSeconds)
+        }.flatMap { $0 > now ? $0 : nil }
+        let held: Date?
+        if case .blocked(let retryAt) = decision {
+            held = retryAt
+        } else {
+            held = (loaded?.slots ?? [])
+                .map { $0.occurrence.fireAt.addingTimeInterval(afterFireRefreshSeconds) }
+                .filter { $0 > now }
+                .min()
+        }
+        return [held, ringEnd].compactMap { $0 }.min()
     }
 }
 
@@ -81,11 +91,15 @@ enum AlarmAftermath {
         return live.count == loaded.slots.count ? loaded : LoadedAlarms(slots: live, writtenAt: loaded.writtenAt)
     }
 
+    /// How long a fired alarm counts as ringing: past the phone backup (60 s after the strap) so a late
+    /// double-tap or Stop still cancels it, and under the +90 s wake (`afterFireRefreshSeconds`) that ends it.
+    static let ringingWindowSeconds: TimeInterval = 85
+
     /// The ring state after time passes: event 57 is not reliable live and a double-tap may never come, so a
-    /// ringing alarm ends by itself once its guard window is over (the +90 s wake timer calls this).
+    /// ringing alarm ends by itself once its ring window is over (the +90 s wake timer calls this).
     static func ringing(_ ringing: AlarmOccurrence?, now: Date) -> AlarmOccurrence? {
         guard let ringing else { return nil }
-        let end = ringing.fireAt.addingTimeInterval(AlarmPlanner.rewriteGuardAfterSeconds)
+        let end = ringing.fireAt.addingTimeInterval(ringingWindowSeconds)
         return now > end ? nil : ringing
     }
 }

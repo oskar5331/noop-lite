@@ -28,7 +28,7 @@ final class AlarmRefreshTests: XCTestCase {
     }
 
     func testHeldAlarmAboutToRingBlocksWithRetryAfterTheGuard() {
-        let held = slot(1, in: 60)
+        let held = slot(1, in: 20)  // inside the 30 s pre-ring guard
         let decision = decide(plan: [slot(1, in: 7200)], loaded: [held])
         let expected = held.occurrence.fireAt.addingTimeInterval(AlarmPlanner.rewriteGuardAfterSeconds
             + AlarmRefreshDecision.retryMarginSeconds)
@@ -51,6 +51,20 @@ final class AlarmRefreshTests: XCTestCase {
         XCTAssertNil(AlarmRefreshDecision.nextWake(decision: .upToDate, loaded: nil, now: now))
         let retry = now.addingTimeInterval(30)
         XCTAssertEqual(AlarmRefreshDecision.nextWake(decision: .blocked(retryAt: retry), loaded: loaded, now: now), retry)
+    }
+
+    func testNextWakeEndsARingWhoseSlotIsGone() {
+        // Fired 40 s ago; the rewrite after the guard dropped its slot, the next held alarm is an hour away.
+        let rung = AlarmOccurrence(fireAt: now.addingTimeInterval(-40), alarmIds: [id], crescendo: false)
+        let loaded = LoadedAlarms(slots: [slot(2, in: 3600)], writtenAt: now)
+        let end = rung.fireAt.addingTimeInterval(AlarmAftermath.ringingWindowSeconds
+                                                 + AlarmRefreshDecision.retryMarginSeconds)
+        XCTAssertEqual(AlarmRefreshDecision.nextWake(decision: .upToDate, loaded: loaded, ringing: rung, now: now), end)
+        XCTAssertNil(AlarmAftermath.ringing(rung, now: end))
+        // A ring already over adds nothing.
+        let old = AlarmOccurrence(fireAt: now.addingTimeInterval(-600), alarmIds: [id], crescendo: false)
+        XCTAssertEqual(AlarmRefreshDecision.nextWake(decision: .upToDate, loaded: loaded, ringing: old, now: now),
+                       now.addingTimeInterval(3600 + AlarmRefreshDecision.afterFireRefreshSeconds))
     }
 
     func testFiredMatchPicksTheClosestWithinFiveMinutes() {
@@ -79,7 +93,7 @@ final class AlarmRefreshTests: XCTestCase {
         let forced = AlarmRefreshDecision.decide(slotTestActive: false, plan: AlarmSlotPlan(slots: [s]), loaded: loaded,
                                                  channelReady: true, forceRewrite: true, now: now)
         XCTAssertEqual(forced, .write(AlarmSlotPlan(slots: [s])))
-        let soon = slot(1, in: 60)
+        let soon = slot(1, in: 20)
         let blocked = AlarmRefreshDecision.decide(slotTestActive: false, plan: AlarmSlotPlan(slots: [soon]),
                                                   loaded: LoadedAlarms(slots: [soon], writtenAt: now),
                                                   channelReady: true, forceRewrite: true, now: now)
@@ -100,9 +114,9 @@ final class AlarmRefreshTests: XCTestCase {
         XCTAssertNil(AlarmAftermath.droppingSpent(nil, now: now))
     }
 
-    func testRingingClearsOnceTheGuardWindowIsOver() {
+    func testRingingClearsOnceTheRingWindowIsOver() {
         let occurrence = AlarmOccurrence(fireAt: now, alarmIds: [id], crescendo: false)
-        let end = AlarmPlanner.rewriteGuardAfterSeconds
+        let end = AlarmAftermath.ringingWindowSeconds
         XCTAssertEqual(AlarmAftermath.ringing(occurrence, now: now.addingTimeInterval(end)), occurrence)
         XCTAssertNil(AlarmAftermath.ringing(occurrence, now: now.addingTimeInterval(end + 1)))
         XCTAssertNil(AlarmAftermath.ringing(nil, now: now))

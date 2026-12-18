@@ -78,8 +78,6 @@ struct AlarmEditSheet: View {
                                           bottom: ThemeSpace.s2, trailing: ThemeSpace.s2))
         } header: {
             GroupHeader("Repeat")
-        } footer: {
-            if draft.isOneOff { GroupFooter("No day selected: rings once.") }
         }
         .groupedRows()
     }

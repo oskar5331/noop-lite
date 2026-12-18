@@ -58,7 +58,7 @@ final class AppModel: ObservableObject {
         didSet { alarmBook.saveLoaded(loadedAlarms) }
     }
     /// The strap alarm that is ringing now (event 57 arrived live); cleared by `stopRinging()`, or by
-    /// `AlarmAftermath.ringing` once the ring and its guard are over.
+    /// `AlarmAftermath.ringing` once its ring window (`AlarmAftermath.ringingWindowSeconds`) is over.
     @Published var ringing: AlarmOccurrence?
     /// A connect asked for a full rewrite that the ring guard or a dropped link held back; kept until a write
     /// goes out, so the re-apply isn't lost when the retry finds the plan unchanged.
@@ -236,6 +236,7 @@ final class AppModel: ObservableObject {
         // Event 57 is not reliable live on the 5.0, so a double-tap stops the phone backup of the alarm that is
         // about to ring or just rang, whether or not `ringing` was set.
         if let rung = AlarmFiredMatch.occurrence(in: loadedAlarms, now: now) { alarmMirror.cancel(for: rung) }
+        alarmMirror.cancelFired(now: now)
         if ringing != nil { stopRinging() }
         live.append(log: Self.stamped("Probe: DOUBLE_TAP received (#\(doubleTapCount) this run)"))
         if workout.active != nil {

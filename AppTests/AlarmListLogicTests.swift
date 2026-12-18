@@ -49,7 +49,10 @@ final class AlarmListLogicTests: XCTestCase {
         let once = StrapAlarm(minutes: 840, label: "Nap")
         XCTAssertEqual(AlarmListText.subtitle(of: once, next: date(2026, 12, 18, 23, 0), now: now, calendar: utc),
                        "Nap · Today")
-        XCTAssertEqual(AlarmListText.days(of: once, next: nil, now: now, calendar: utc), "Once")
+        XCTAssertEqual(AlarmListText.days(of: once, next: nil, now: now, calendar: utc), "")
+        XCTAssertEqual(AlarmListText.subtitle(of: once, next: nil, now: now, calendar: utc), "Nap")
+        let bare = StrapAlarm(minutes: 840)
+        XCTAssertEqual(AlarmListText.subtitle(of: bare, next: nil, now: now, calendar: utc), "")
     }
 
     func testSkipPill() {

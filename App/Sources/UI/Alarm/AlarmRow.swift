@@ -23,13 +23,16 @@ struct AlarmRow: View {
                             .foregroundStyle(alarm.enabled ? theme.ink : theme.inkMuted)
                         if let skipPill { NoticeBadge(text: skipPill) }
                     }
-                    Text(subtitle).textStyle(ThemeType.callout).foregroundStyle(theme.inkMuted).lineLimit(1)
+                    if !subtitle.isEmpty {
+                        Text(subtitle).textStyle(ThemeType.callout).foregroundStyle(theme.inkMuted).lineLimit(1)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Alarm \(AlarmText.clock(alarm.minutes)), \(subtitle)")
+            .accessibilityLabel(["Alarm \(AlarmText.clock(alarm.minutes))", subtitle].filter { !$0.isEmpty }
+                .joined(separator: ", "))
             .accessibilityHint("Edit")
             Toggle(isOn: isOn) { EmptyView() }
                 .toggleStyle(ThemeToggleStyle(onColor: skipPill == nil ? nil : theme.warning))

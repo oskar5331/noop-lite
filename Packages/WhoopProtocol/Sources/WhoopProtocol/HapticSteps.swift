@@ -75,15 +75,25 @@ public enum HapticStepEncoder {
     /// swallowed the row's first step (x3 of "1, 300 ms, 1, 300 ms, 1, 47" ran 3.4 s, not 4.3 s, and felt like
     /// "1, 47"); with a leading pause every round played in full.
     public static let loopLeadInMs = minPauseMs
+    /// Pause closing each round of a repeating row. Field test 2026-12-17: with only the lead-in the rounds ran
+    /// together and x3 still came out short (3.2 s, not 3.9 s); a trailing pause came closest to full length.
+    /// The owner chose a clear 300 ms gap between rounds.
+    public static let loopGapMs = 300
 
-    /// `steps` with the loop lead-in pause in front, unless the row already starts with a pause or has no free
-    /// slot (then it is written as is and the first step may be lost on repeats).
+    /// `steps` made safe to repeat: a `loopGapMs` pause at the end (unless it already ends with a pause), then the
+    /// lead-in pause in front (unless it starts with one), each only while a slot is free; the gap goes first.
     /// Decided on the steps that will actually encode (an out-of-range effect is dropped by `bytes(for:)`).
     public static func loopSafe(_ steps: [HapticStep]) -> [HapticStep] {
-        let used = Array(steps.prefix(slotCount).filter(encodes))
-        guard let first = used.first, used.count < slotCount else { return used }
-        if case .pause = first { return used }
-        return [.pause(ms: loopLeadInMs)] + used
+        var used = Array(steps.prefix(slotCount).filter(encodes))
+        guard let first = used.first, let last = used.last else { return used }
+        if used.count < slotCount, !isPause(last) { used.append(.pause(ms: loopGapMs)) }
+        if used.count < slotCount, !isPause(first) { used.insert(.pause(ms: loopLeadInMs), at: 0) }
+        return used
+    }
+
+    private static func isPause(_ step: HapticStep) -> Bool {
+        if case .pause = step { return true }
+        return false
     }
 
     private static func encodes(_ step: HapticStep) -> Bool {
@@ -109,7 +119,7 @@ extension MaverickHaptics {
             + [noRepeatsOverallLoop + UInt8(clampedPlays(plays) - 1)]
     }
 
-    /// The steps actually written: a repeating row gets the loop lead-in (see `HapticStepEncoder.loopSafe`).
+    /// The steps actually written: a repeating row gets the loop gap and lead-in (see `HapticStepEncoder.loopSafe`).
     /// The app logs these so the log matches the wire.
     public static func playedSteps(_ steps: [HapticStep], plays: Int) -> [HapticStep] {
         clampedPlays(plays) > 1 ? HapticStepEncoder.loopSafe(steps) : steps
@@ -138,7 +148,7 @@ extension AlarmHapticPattern {
     public static let alarmLoopRepeats: UInt8 = AlarmPayload.alarmMaxRepeats
 
     /// A custom row as an alarm pattern: no crescendo; plays once, or loops the proven 30 s when `loops`.
-    /// A looping row gets the loop lead-in (see `HapticStepEncoder.loopSafe`).
+    /// A looping row gets the loop gap and lead-in (see `HapticStepEncoder.loopSafe`).
     public static func custom(steps: [HapticStep], loops: Bool = false) -> AlarmHapticPattern {
         let written = loops ? HapticStepEncoder.loopSafe(steps) : steps
         return AlarmHapticPattern(name: "custom \(HapticStepEncoder.describe(written))",
