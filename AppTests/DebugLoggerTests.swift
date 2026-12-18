@@ -105,4 +105,19 @@ final class DebugLoggerTests: XCTestCase {
         XCTAssertEqual(a.count, 12)
         XCTAssertFalse(a.contains("4A1234567"))
     }
+    func testMarkAndItsNoteShareTheNumberAndLogTheOffset() throws {
+        var wall = Date(timeIntervalSince1970: 1_797_600_000)
+        let log = DebugLogger(directory: dir, defaults: defaults, clock: { (wall, 100) })
+        log.mark()
+        let second = log.mark()
+        XCTAssertEqual(second, DebugLogger.MarkStamp(number: 2, at: wall))
+        wall = wall.addingTimeInterval(15)
+        log.note("Strap buzzed twice", for: second)
+        log.note("   ", for: second)   // Skip / blank writes nothing
+        let export = try text(log.exportFile(summary: []))
+        XCTAssertTrue(export.contains(" USER MARK #2"))
+        XCTAssertTrue(export.contains(" USER NOTE #2 (+15 s): Strap buzzed twice"))
+        XCTAssertEqual(export.components(separatedBy: "NOTE #2").count, 2)
+        XCTAssertEqual(log.glanceLines(1).last?.hasSuffix("NOTE #2 (+15 s): Strap buzzed twice"), true)
+    }
 }

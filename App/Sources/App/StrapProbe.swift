@@ -104,12 +104,7 @@ extension AppModel {
         confirmToStrap("slot test armed")
     }
 
-    /// Ends the slot test: clears the flag, then rewrites the strap (which clears the test slots first).
-    func probeEndSlotTest() {
-        live.append(log: Self.stamped("Probe: slot test end, restoring the alarm list"))
-        restoreAlarmList(reason: "slot test end")
-    }
-
+    /// Ends a test: clears the flag, then rewrites the strap (which clears the test slots first).
     /// The strap's slots no longer match the list, so forget what we thought it held and refill it.
     private func restoreAlarmList(reason: String) {
         cancelSlotTest()
@@ -117,7 +112,7 @@ extension AppModel {
         refreshAlarms(reason: reason)
     }
 
-    /// Puts the alarm list back once the test window has passed, in case End test is never tapped.
+    /// Puts the alarm list back once the test window has passed, in case Restore is never tapped.
     private func scheduleSlotTestExpiry(at end: Date) {
         slotTestEndTimer?.invalidate()
         let timer = Timer(fire: end.addingTimeInterval(AlarmSlotTestPlan.expiryMarginSeconds), interval: 0,
@@ -145,7 +140,7 @@ extension AppModel {
     func probeEffectPlay(_ steps: [HapticStep], plays: Int = 1) { ble.playCustomHaptic(steps, plays: plays) }
 
     /// Effects: clear every strap alarm, then arm slot 6 two minutes out with the row. Shares the slot
-    /// test's active-until guard and expiry timer, so End test / the expiry restores the alarm list.
+    /// test's active-until guard and expiry timer, so Restore / the expiry restores the alarm list.
     func probeEffectArmAsAlarm(_ steps: [HapticStep], loops: Bool = false, now: Date = Date()) {
         let step = StrapProbe.effectAlarmStep(steps, loops: loops, now: now)
         let end = step.fireAt.addingTimeInterval(AlarmSlotTestPlan.endGraceSeconds)

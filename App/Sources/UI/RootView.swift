@@ -53,6 +53,7 @@ private struct Pages: View {
             .tabViewStyle(.page(indexDisplayMode: .never))
             PageDots(pages: RootView.Page.allCases, title: \.title, selection: $page)
         }
+        .floatingMarkHost(suppressed: showSettings || showLive || showSetup || showRecording || alarmEditorOpen)
         .background(theme.bg.ignoresSafeArea())
         .foregroundStyle(theme.ink)
         .modifier(WorkoutPresentation(workout: model.workout, page: $page, showSettings: $showSettings,
@@ -93,13 +94,13 @@ private struct WorkoutPresentation: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(isPresented: $showSettings, onDismiss: presentPending) { SettingsView().themed() }
-            .sheet(isPresented: $showLive, onDismiss: presentPending) { LiveView().themed() }
-            .sheet(isPresented: $showSetup, onDismiss: presentPending) { WorkoutSetupView().themed() }
+            .sheet(isPresented: $showSettings, onDismiss: presentPending) { SettingsView().floatingMarkHost().themed() }
+            .sheet(isPresented: $showLive, onDismiss: presentPending) { LiveView().floatingMarkHost().themed() }
+            .sheet(isPresented: $showSetup, onDismiss: presentPending) { WorkoutSetupView().floatingMarkHost().themed() }
             .fullScreenCover(isPresented: $showRecording, onDismiss: presentSummary) {
-                WorkoutRecordingView(workout: workout, onEnding: { endingWorkout = $0 }).themed()
+                WorkoutRecordingView(workout: workout, onEnding: { endingWorkout = $0 }).floatingMarkHost().themed()
             }
-            .sheet(item: $summary) { WorkoutSummaryView(workoutId: $0.id).themed() }
+            .sheet(item: $summary) { WorkoutSummaryView(workoutId: $0.id).floatingMarkHost().themed() }
             .onChange(of: workout.active != nil, initial: true) { wasActive, isActive in
                 if isActive {
                     if showSetup || showSettings || showLive {

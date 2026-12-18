@@ -50,6 +50,8 @@ final class AppModel: ObservableObject {
     /// Lock Screen / Dynamic Island banner while a workout records.
     let workoutLiveActivity: WorkoutLiveActivityController
     let doubleTapTest: DoubleTapTest
+    /// Debug log › Options › Floating Mark button (off by default).
+    let floatingMark: FloatingMarkSettings
     /// BGAppRefreshTask + background-task assertions around background offloads, and their log.
     let backgroundSync: BackgroundSync
     private let doubleTapNotifier: DoubleTapNotifier
@@ -90,7 +92,7 @@ final class AppModel: ObservableObject {
     @Published var slotTestActiveUntil: Date? = UserDefaults.standard.object(forKey: AppModel.slotTestActiveUntilKey) as? Date {
         didSet { UserDefaults.standard.set(slotTestActiveUntil, forKey: Self.slotTestActiveUntilKey) }
     }
-    /// Fires at the slot test's end time to put the alarm list back if the user never taps End test.
+    /// Fires at the slot test's end time to put the alarm list back if the user never taps Restore.
     var slotTestEndTimer: Timer?
     /// Settings → "Live HR in background" (stored as continuous sync): live heart rate + beat-to-beat
     /// stay on in the background too, so every beat is banked. Off releases the stream when the app
@@ -170,6 +172,7 @@ final class AppModel: ObservableObject {
             requestSync: { ble.syncNow() }, log: log)
         self.workoutLiveActivity = WorkoutLiveActivityController(log: log)
         self.doubleTapTest = DoubleTapTest(defaults: d)
+        self.floatingMark = FloatingMarkSettings(defaults: d)
         self.doubleTapNotifier = DoubleTapNotifier(log: log)
         let liveHrKey = Self.continuousSyncKey
         self.backgroundSync = BackgroundSync(ble: ble, live: live) { d.object(forKey: liveHrKey) as? Bool ?? true }

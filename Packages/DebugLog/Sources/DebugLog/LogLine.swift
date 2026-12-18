@@ -77,6 +77,18 @@ public enum LogLine {
             + "\(channel.rawValue) \(escape(text))"
     }
 
+    /// A saved line shortened for a glance (the floating Mark panel): `HH:mm:ss text`, without the date,
+    /// the zone, the seconds-since-launch and the channel. A line in another shape comes back unchanged.
+    public static func glance(_ line: String) -> String {
+        let parts = line.split(separator: " ", maxSplits: 3, omittingEmptySubsequences: false)
+        let timeStart = 11, timeEnd = 19   // "2026-12-18T13:52:04.123+02:00" -> "13:52:04"
+        guard parts.count == 4, parts[0].count > timeEnd, parts[1].hasPrefix("+"),
+              LogChannel(rawValue: String(parts[2])) != nil else { return line }
+        let stamp = parts[0]
+        let time = stamp[stamp.index(stamp.startIndex, offsetBy: timeStart)..<stamp.index(stamp.startIndex, offsetBy: timeEnd)]
+        return "\(time) \(parts[3])"
+    }
+
     /// Keep one event on one line.
     public static func escape(_ s: String) -> String {
         s.replacingOccurrences(of: "\r", with: "\\r").replacingOccurrences(of: "\n", with: "\\n")
