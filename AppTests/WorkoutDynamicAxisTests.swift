@@ -134,4 +134,32 @@ final class WorkoutDynamicAxisTests: XCTestCase {
         let dynamic = try XCTUnwrap(render(WorkoutGraphRange.dynamic.makeAxis(), flat(100)))
         XCTAssertEqual(dynamic.windowSeconds, WorkoutDynamicAxis.minWindowSeconds)
     }
+
+    // MARK: Old parts of the line hold still
+
+    /// Oskar, 2026-12-18: the left end "moved up and down like a snake" with no scale change. Pixel-column
+    /// buckets re-cut the seconds on every redraw; time-aligned blocks keep each average fixed.
+    func testOlderPartOfTheLineDoesNotWriggleBetweenRedraws() throws {
+        let values: [Double?] = (0..<1_300).map { second -> Double? in
+            let t = Double(second)
+            let slow: Double = 12 * sin(t / 23)
+            let fast: Double = 5 * sin(t / 7)
+            return 70 + slow + fast
+        }
+        var changed = 0, compared = 0
+        for seconds in stride(from: 1_200, to: 1_260, by: 1) {
+            var axis = WorkoutDynamicAxis()
+            let before = try XCTUnwrap(axis.plot(Array(values.prefix(seconds)), widthPt: widthPt))
+            var next = WorkoutDynamicAxis()
+            let after = try XCTUnwrap(next.plot(Array(values.prefix(seconds + 1)), widthPt: widthPt))
+            // Points shift right-to-left between redraws, so match heights, not positions.
+            let oldAfter = Set(after.points.map(\.bpm))
+            for bpm in before.points.filter({ $0.x < 0.5 }).map(\.bpm) {
+                compared += 1
+                if !oldAfter.contains(bpm) { changed += 1 }
+            }
+        }
+        XCTAssertGreaterThan(compared, 1_000)
+        XCTAssertLessThan(Double(changed) / Double(compared), 0.05, "older points keep their height second to second")
+    }
 }

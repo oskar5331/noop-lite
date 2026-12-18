@@ -125,16 +125,24 @@ enum LivePlotBuilder {
     }
 
     private struct Column {
-        let key: Int
+        /// Centre of the block, 0...width points from the left.
+        let xPt: Double
         var sum: Double
         var count: Int
         /// Count of reading gaps between this column's first sample and now (0 = newest stretch).
         let gapsSinceNow: Int
     }
 
+    /// Seconds are averaged in blocks aligned to the session's own seconds (a block of 4 is always
+    /// seconds 0-3, 4-7, ...). Blocks split top-down from `2^maxBlockPower` while the block's newest
+    /// second would still be wider than one `columnPt` at that size, so every second of a block agrees
+    /// on its size. A block's average never changes once complete; it only merges with its twin when it
+    /// has aged into a stretch squeezed twice as hard. Pixel-column
+    /// buckets re-cut the seconds every redraw, so old parts of the line wriggled (Oskar, 2026-12-18).
     private static func bucket(_ values: [Double?], window: Int, width: Double,
                                fraction: (Double) -> Double) -> [Column] {
-        var byKey: [Int: Column] = [:]
+        struct Key: Hashable { let size: Int; let start: Int }
+        var byKey: [Key: Column] = [:]
         let n = values.count
         // A break in the line is a break in the readings, never a jump between columns: an axis that
         // stretches the newest seconds (the workout's Dynamic range) puts neighbouring seconds many
@@ -152,13 +160,34 @@ enum LivePlotBuilder {
             if inGap { gaps += 1 }
             inGap = false
             seenValue = true
-            let x = width - fraction(Double(age) + 0.5) * width
-            let key = Int((x / columnPt).rounded(.down))
-            byKey[key, default: Column(key: key, sum: 0, count: 0, gapsSinceNow: gaps)].sum += v
-            byKey[key, default: Column(key: key, sum: 0, count: 0, gapsSinceNow: gaps)].count += 1
+            let size = blockSeconds(second: i, newest: n - 1, width: width, fraction: fraction)
+            let key = Key(size: size, start: i / size * size)
+            if byKey[key] == nil {
+                let centreAge = Double(n - 1 - key.start) - Double(size) / 2 + 0.5
+                let xPt = width - fraction(max(0, centreAge)) * width
+                byKey[key] = Column(xPt: xPt, sum: 0, count: 0, gapsSinceNow: gaps)
+            }
+            byKey[key]?.sum += v
+            byKey[key]?.count += 1
         }
-        let maxKey = Int((width / columnPt).rounded(.down))
-        return byKey.values.filter { $0.key >= 0 && $0.key <= maxKey }.sorted { $0.key < $1.key }
+        return byKey.values.filter { $0.xPt >= 0 && $0.xPt <= width }.sorted { $0.xPt < $1.xPt }
+    }
+
+    /// Largest block: 2^12 s (68 min), more than one column even across a 12 h session.
+    static let maxBlockPower = 12
+
+    /// Size (seconds, a power of two) of the aligned block that holds `second`. Decided from the block's
+    /// own newest second only, so all of its seconds get the same answer.
+    static func blockSeconds(second: Int, newest: Int, width: Double, fraction: (Double) -> Double) -> Int {
+        var size = 1 << maxBlockPower
+        while size > 1 {
+            let blockNewest = min(second / size * size + size - 1, newest)
+            let age = Double(newest - blockNewest)
+            let ptPerSecond = max(1e-9, (fraction(age + 1) - fraction(age)) * width)
+            guard Double(size) > columnPt / ptPerSecond else { break }
+            size /= 2
+        }
+        return size
     }
 
     /// Column means, gaussian-smoothed over ±2 neighbours of the same segment where sparse.
@@ -171,7 +200,7 @@ enum LivePlotBuilder {
         }
         let means = columns.map { $0.sum / Double($0.count) }
         return columns.indices.map { i in
-            let x = min(1, (Double(columns[i].key) * columnPt + columnPt / 2) / width)
+            let x = min(1, columns[i].xPt / width)
             guard columns[i].count < smoothBelowSamples else {
                 return LivePlotPoint(x: x, bpm: means[i], segment: segments[i])
             }
