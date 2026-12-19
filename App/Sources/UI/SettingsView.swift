@@ -127,11 +127,14 @@ struct SettingsView: View {
 
     private var syncSection: some View {
         Section {
-            Toggle("Live HR in background", isOn: $model.continuousSync)
-            Text(model.continuousSync
-                 ? "Every beat is kept while the phone is locked. Uses more battery."
-                 : "Live heart rate stops when you leave the app. History still syncs.")
-                .textStyle(ThemeType.callout).foregroundStyle(theme.inkMuted)
+            VStack(alignment: .leading, spacing: ThemeSpace.s2) {
+                Text("Live heart rate").textStyle(ThemeType.body).foregroundStyle(theme.ink)
+                SegmentedControl(label: "Live heart rate", options: LiveHrMode.allCases, title: \.title,
+                                 selection: $model.liveHrMode)
+                Text(model.liveHrMode.caption)
+                    .textStyle(ThemeType.callout).foregroundStyle(theme.inkMuted)
+            }
+            .padding(.vertical, ThemeSpace.s1)
             Toggle("Motion stream while open", isOn: $model.liveMotion)
             Toggle("Broadcast heart rate", isOn: $model.broadcastHr)
             if let status = live.broadcastHrStatus {

@@ -92,7 +92,8 @@ and the more it must be covered by a `swift test` that needs no app, strap or Co
     App icon: `App/Resources/Assets.xcassets`. Background sync: `App/BackgroundSync.swift` (BGAppRefreshTask
     every 15 min, background-task assertion around background offloads, `Wake:`/`Sync:`/`BGTask:` log
     lines) over the pure `App/BackgroundSyncScheduler.swift` and `App/SyncWakeLog.swift`, tested by
-    `AppTests/BackgroundSyncTests`; the Settings switch "Live HR in background" is `AppModel.continuousSync`.
+    `AppTests/BackgroundSyncTests`; the Settings "Live heart rate" mode (Auto / Always) is `AppModel.liveHrMode` (`App/LiveHrMode.swift`);
+    `Battery:` lines and the Debug log battery test are `Debug/BatteryMonitor.swift` over `DebugLog/BatteryLog.swift`.
 - `App/Widgets/` + `App/Shared/` — the `NoopLiteWidgets` extension (workout Live Activity, plus the Strap
   test's Shortcuts test card) and the `WorkoutActivityAttributes` / `TestCardActivityAttributes` both targets compile; the app side is `App/Sources/Workout/WorkoutLiveActivity.swift`.
 - `AppTests/` — XCTest bundle `NoopLiteTests`, hosted by the app, run on the iOS Simulator in CI.

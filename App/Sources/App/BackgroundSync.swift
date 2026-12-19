@@ -18,7 +18,7 @@ import BackgroundTasks
 final class BackgroundSync {
     private let ble: BLEManager
     private let live: LiveState
-    /// The "Live HR in background" setting (AppModel.continuousSync), read at each wake.
+    /// Live heart rate mode Always (`LiveHrMode`), read at each wake.
     private let liveHrInBackground: () -> Bool
     private var wakes = SyncWakeLog()
     private var cancellables = Set<AnyCancellable>()
@@ -30,6 +30,8 @@ final class BackgroundSync {
     private var refreshTask: BGTask?
     #endif
     private var refreshBegunAt: Date?
+    /// Runs after each offload ends (AppModel writes the `Battery:` line there).
+    var onSyncEnded: (() -> Void)?
 
     init(ble: BLEManager, live: LiveState, liveHrInBackground: @escaping () -> Bool) {
         self.ble = ble
@@ -146,6 +148,7 @@ final class BackgroundSync {
 
     private func offloadEnded() {
         log(wakes.offloadEnded(now: Date(), rows: ble.sessionRowsPersisted, batteryPct: live.batteryPct))
+        onSyncEnded?()
         endOffloadTask(reason: "offload ended")
         completeRefresh(success: true, reason: "offload ended")
     }
