@@ -21,7 +21,7 @@ final class BatteryLogTests: XCTestCase {
     }
 
     func testSummaryGivesHoursDropsPerHourAndLiveHours() {
-        var run = BatteryTestRun(now: t0, start: reading(phone: 100, strap: 90, mv: 4100, live: true))
+        var run = BatteryTestRun(now: t0, start: reading(phone: 100, strap: 90, mv: 4100, live: true), mode: "auto")
         run.sample(reading(phone: 90, strap: 85, mv: 4000, live: false), now: t0.addingTimeInterval(6 * 3600))
         let endAt = t0.addingTimeInterval(24 * 3600)
         let end = reading(phone: 76, strap: 78, mv: 3900, live: false)
@@ -32,7 +32,7 @@ final class BatteryLogTests: XCTestCase {
     }
 
     func testLiveTimeCountsOnlyIntervalsThatStartedLive() {
-        var run = BatteryTestRun(now: t0, start: reading(phone: 100, strap: 90, mv: nil, live: false))
+        var run = BatteryTestRun(now: t0, start: reading(phone: 100, strap: 90, mv: nil, live: false), mode: "auto")
         run.sample(reading(phone: 99, strap: 90, mv: nil, live: true), now: t0.addingTimeInterval(3600))
         run.sample(reading(phone: 98, strap: 89, mv: nil, live: true), now: t0.addingTimeInterval(3 * 3600))
         run.sample(reading(phone: 97, strap: 89, mv: nil, live: false), now: t0.addingTimeInterval(4 * 3600))
@@ -40,7 +40,7 @@ final class BatteryLogTests: XCTestCase {
     }
 
     func testClockSteppingBackAddsNoLiveTime() {
-        var run = BatteryTestRun(now: t0, start: reading(phone: 100, strap: 90, mv: nil, live: true))
+        var run = BatteryTestRun(now: t0, start: reading(phone: 100, strap: 90, mv: nil, live: true), mode: "auto")
         run.sample(reading(phone: 100, strap: 90, mv: nil, live: true), now: t0.addingTimeInterval(-600))
         XCTAssertEqual(run.liveSeconds, 0)
         run.sample(reading(phone: 100, strap: 90, mv: nil, live: true), now: t0.addingTimeInterval(1800))
@@ -48,13 +48,19 @@ final class BatteryLogTests: XCTestCase {
     }
 
     func testShortRunOrUnknownEndGivesNoRate() {
-        XCTAssertNil(BatteryTestRun.dropPerHour(from: 90, to: 89, hours: BatteryTestRun.minHoursForRate / 2))
+        XCTAssertNil(BatteryTestRun.dropPerHour(from: 90, to: 89, hours: BatteryTestRun.minRateHours / 2))
         XCTAssertNil(BatteryTestRun.dropPerHour(from: 90, to: nil, hours: 10))
         XCTAssertEqual(BatteryTestRun.dropPerHour(from: 90, to: 80, hours: 10), 1)
     }
 
+    func testModeSwitchedMidRunShowsBothModes() {
+        let run = BatteryTestRun(now: t0, start: reading(phone: 100, strap: 90, mv: nil, live: false), mode: "auto")
+        let end = reading(phone: 90, strap: 88, mv: nil, live: true)
+        XCTAssertTrue(run.summary(end: end, now: t0.addingTimeInterval(3600), mode: "always").hasSuffix("mode=auto→always"))
+    }
+
     func testPhoneChargedDuringRunIsFlagged() {
-        var run = BatteryTestRun(now: t0, start: reading(phone: 80, strap: 90, mv: nil, live: false))
+        var run = BatteryTestRun(now: t0, start: reading(phone: 80, strap: 90, mv: nil, live: false), mode: "auto")
         run.sample(reading(phone: 95, strap: 89, mv: nil, live: false, charging: true), now: t0.addingTimeInterval(3600))
         let end = reading(phone: 90, strap: 88, mv: nil, live: false)
         run.sample(end, now: t0.addingTimeInterval(7200))
@@ -63,7 +69,7 @@ final class BatteryLogTests: XCTestCase {
     }
 
     func testRunSurvivesARelaunchThroughCodable() throws {
-        var run = BatteryTestRun(now: t0, start: reading(phone: 100, strap: 90, mv: 4100, live: true))
+        var run = BatteryTestRun(now: t0, start: reading(phone: 100, strap: 90, mv: 4100, live: true), mode: "auto")
         run.sample(reading(phone: 99, strap: 90, mv: 4090, live: true), now: t0.addingTimeInterval(900))
         let decoded = try JSONDecoder().decode(BatteryTestRun.self, from: JSONEncoder().encode(run))
         XCTAssertEqual(decoded, run)

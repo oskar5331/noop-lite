@@ -59,7 +59,7 @@ final class BatteryMonitor: ObservableObject {
 
     func start(liveHr: Bool, mode: LiveHrMode, now: Date = Date()) {
         let r = reading(liveHr: liveHr)
-        run = BatteryTestRun(now: now, start: r)
+        run = BatteryTestRun(now: now, start: r, mode: mode.rawValue)
         save()
         log("BATTERY TEST START: " + BatteryLog.line(r, mode: mode.rawValue))
     }

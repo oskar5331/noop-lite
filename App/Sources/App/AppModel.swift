@@ -104,6 +104,7 @@ final class AppModel: ObservableObject {
     /// background (`StandardHRPause`), so the app can sleep. Auto by default.
     @Published var liveHrMode: LiveHrMode {
         didSet {
+            guard liveHrMode != oldValue else { return }   // re-tapping the selected segment
             UserDefaults.standard.set(liveHrMode.rawValue, forKey: LiveHrMode.defaultsKey)
             ble.setKeepRealtimeForData(liveHrMode.keepsLiveInBackground)
             applyStandardHRPause(workoutRecording: workout.active != nil)

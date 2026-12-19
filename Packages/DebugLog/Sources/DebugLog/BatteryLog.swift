@@ -45,7 +45,7 @@ public enum BatteryLog {
 /// an app relaunch during the 24 h run. Pure; every call takes `now`.
 public struct BatteryTestRun: Codable, Equatable {
     /// Below this a per-hour rate is noise (whole-percent readings), so it is printed as "--".
-    public static let minHoursForRate: Double = 0.25
+    public static let minRateHours: Double = 0.25
     static let secondsPerHour: Double = 3600
 
     public private(set) var startedAt: Date
@@ -55,17 +55,21 @@ public struct BatteryTestRun: Codable, Equatable {
     public private(set) var lastLive: Bool
     /// Set once the phone is seen charging; a charged phone makes the phone drop meaningless.
     public private(set) var phoneCharged: Bool
+    /// Mode at Start; a run that switched mode says so in the summary, since its rate mixes both.
+    public private(set) var startMode: String
 
-    public init(now: Date, start: BatteryReading) {
+    public init(now: Date, start: BatteryReading, mode: String) {
         startedAt = now
         self.start = start
+        startMode = mode
         lastSampleAt = now
         lastLive = start.liveHr
         phoneCharged = start.phoneCharging
     }
 
     /// Counts the time since the last sample as live when live HR was on at that sample.
-    /// A clock that steps back adds nothing.
+    /// A clock that steps back adds nothing. Time the app was killed counts at the state it was killed
+    /// in (nothing runs to note a change then), which is right for Always and close enough otherwise.
     public mutating func sample(_ r: BatteryReading, now: Date) {
         if lastLive { liveSeconds += max(0, now.timeIntervalSince(lastSampleAt)) }
         lastSampleAt = max(lastSampleAt, now)
@@ -77,7 +81,7 @@ public struct BatteryTestRun: Codable, Equatable {
 
     /// Drop per hour (positive = battery went down), nil when either end is unknown or the run is too short.
     public static func dropPerHour(from start: Double?, to end: Double?, hours: Double) -> Double? {
-        guard let start, let end, hours >= minHoursForRate else { return nil }
+        guard let start, let end, hours >= minRateHours else { return nil }
         return (start - end) / hours
     }
 
@@ -93,7 +97,7 @@ public struct BatteryTestRun: Codable, Equatable {
             + " \(BatteryLog.millivolts(start.strapMv))→\(BatteryLog.millivolts(end.strapMv))"
             + ", phone \(BatteryLog.phone(start))→\(BatteryLog.phone(end))"
             + (phoneCharged ? " (phone was charged during the test)" : "")
-            + ", mode=\(mode)"
+            + ", mode=\(startMode == mode ? mode : "\(startMode)→\(mode)")"
     }
 
     static func oneDecimal(_ v: Double) -> String { String(format: "%.1f", v) }
