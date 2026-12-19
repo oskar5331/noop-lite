@@ -59,14 +59,16 @@ iOS lets the app sync history in the background: a background refresh asked for 
 decides when it really runs; none while Background App Refresh or Low Power Mode is off), and extra
 time around every sync that starts while the phone is locked. To see what that buys, and what live heart
 rate in the background costs:
-1. Day A: Settings → Sync → **Live HR in background** on (the default). Use the phone normally, note the
-   strap and phone battery in the morning and evening.
-2. Day B: the same with **Live HR in background** off.
+1. Day A: Settings → Sync → **Live heart rate: Auto** (the default). Charge both to 100%, then Strap test
+   → Debug log → **Battery test → Start**. Use the phone normally; after 24 h tap **End**: the result line
+   (hours, strap and phone drop per hour, live HR hours) appears under **Last result** with Copy.
+2. Day B: the same with **Live heart rate: Always**.
 3. Each evening, Settings → **Share strap log** and look for these lines:
    - `Wake: source=bgRefresh|strapEvent|connect|hrPacket|foreground bg=yes sinceSync=903s` — what woke
      the app and how long since the last completed sync. With live HR off, `strapEvent` lines also show
      `eventGap=` (the time since the previous strap event).
-   - `Sync: offload started … battery=78%` and `Sync: offload ended after 42s rows=1234 battery=78%`.
+   - `Sync: offload started … battery=78%` and `Sync: offload ended after 42s rows=1234 battery=78%`,
+     followed by `Battery: phone=83% strap=78% 3912mV liveHR=off mode=auto`.
    - `BGRefresh: granted, plan=…` / `BGRefresh: done after …`, and `BGTask: granted, remaining 29s` /
      `BGTask: ended|expired after …`. An `expired` line means iOS cut a sync short.
 4. Compare the two days: the gaps in `sinceSync`, how many `bgRefresh` wakes iOS granted, and the

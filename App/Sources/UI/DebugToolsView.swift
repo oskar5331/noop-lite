@@ -2,7 +2,8 @@ import SwiftUI
 import UIKit
 import DebugLog
 
-/// Strap test › Tools › Debug log (the Debug log board): Record, Share with Claude, Options, Storage.
+/// Strap test › Tools › Debug log (the Debug log board): Record, Test step, Battery test, Share with
+/// Claude, Options, Storage.
 /// Everything here writes only the debug log folder; it never changes how the strap is handled (the
 /// optional confirm buzz is the probe's existing x1 buzz).
 struct DebugToolsView: View {
@@ -28,6 +29,7 @@ struct DebugToolsView: View {
             }
             recordSection
             testSection
+            BatteryTestSection(battery: model.battery)
             shareSection
             optionsSection
             storageSection
