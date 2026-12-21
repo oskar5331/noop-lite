@@ -1,12 +1,17 @@
 # Install the CI build on an iPhone (no Mac needed)
 
-Every push to GitHub builds the app and uploads an **unsigned** `.ipa`. SideStore (or AltStore) signs
+CI builds an **unsigned** `.ipa` on every merge to `main`, or when someone starts it by hand. SideStore (or AltStore) signs
 it with your own Apple ID on the phone. A free Apple ID works; the app then needs a refresh every 7 days
 (SideStore does that in the background, your data stays).
 
 ## 1. Download the build
-1. Open https://github.com/oskar5331/noop-lite/actions and pick the latest green run of the branch you
-   want to test (e.g. `app-layer`).
+For a test build of another branch (e.g. `app-layer`): open
+https://github.com/oskar5331/noop-lite/actions/workflows/ci.yml, press **Run workflow**, pick the
+branch, and wait for the run (tests first, then the build). Agents can start it the same way through
+the API (`POST .../actions/workflows/ci.yml/dispatches` with `ref`).
+
+1. Open https://github.com/oskar5331/noop-lite/actions and pick the latest green run that has the
+   **iOS unsigned .ipa** job (a `main` push or a manual run).
 2. At the bottom, under **Artifacts**, download `NoopLite-unsigned-ipa`. GitHub hands you a `.zip`;
    it contains `NoopLite-unsigned.ipa`. Artifacts are kept 14 days.
 3. Get the `.ipa` onto the iPhone: unzip it (Files app can, or unzip on a computer and AirDrop it).
@@ -59,14 +64,16 @@ iOS lets the app sync history in the background: a background refresh asked for 
 decides when it really runs; none while Background App Refresh or Low Power Mode is off), and extra
 time around every sync that starts while the phone is locked. To see what that buys, and what live heart
 rate in the background costs:
-1. Day A: Settings → Sync → **Live HR in background** on (the default). Use the phone normally, note the
-   strap and phone battery in the morning and evening.
-2. Day B: the same with **Live HR in background** off.
+1. Day A: Settings → Sync → **Live heart rate: Auto** (the default). Charge both to 100%, then Strap test
+   → Debug log → **Battery test → Start**. Use the phone normally; after 24 h tap **End**: the result line
+   (hours, strap and phone drop per hour, live HR hours) appears under **Last result** with Copy.
+2. Day B: the same with **Live heart rate: Always**.
 3. Each evening, Settings → **Share strap log** and look for these lines:
    - `Wake: source=bgRefresh|strapEvent|connect|hrPacket|foreground bg=yes sinceSync=903s` — what woke
      the app and how long since the last completed sync. With live HR off, `strapEvent` lines also show
      `eventGap=` (the time since the previous strap event).
-   - `Sync: offload started … battery=78%` and `Sync: offload ended after 42s rows=1234 battery=78%`.
+   - `Sync: offload started … battery=78%` and `Sync: offload ended after 42s rows=1234 battery=78%`,
+     followed by `Battery: phone=83% strap=78% 3912mV liveHR=off mode=auto`.
    - `BGRefresh: granted, plan=…` / `BGRefresh: done after …`, and `BGTask: granted, remaining 29s` /
      `BGTask: ended|expired after …`. An `expired` line means iOS cut a sync short.
 4. Compare the two days: the gaps in `sinceSync`, how many `bgRefresh` wakes iOS granted, and the

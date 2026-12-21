@@ -32,6 +32,7 @@ final class DoubleTapDelayTests: XCTestCase {
         XCTAssertEqual(summary.medianSeconds ?? -1, 1.4, accuracy: 0.0001)
         XCTAssertEqual(summary.worstSeconds ?? -1, 6.8, accuracy: 0.0001)
         XCTAssertEqual(summary.summaryLine, "Double-tap test: 3 taps, median 1.4 s, worst 6.8 s")
+        XCTAssertEqual(summary.delaysLine, "Median 1.4 s · worst 6.8 s")
     }
 
     func test_median_of_even_count_and_empty_summary() {

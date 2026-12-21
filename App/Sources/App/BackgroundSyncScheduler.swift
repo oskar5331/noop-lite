@@ -24,6 +24,10 @@ enum BackgroundSyncScheduler {
         /// No usable link: CoreBluetooth's pending connect / auto-reconnect brings the strap back and its
         /// on-connect sync runs then, so the task completes straight away.
         case awaitReconnect
+        /// No link and auto-reconnect is paused by the bond-loop guard: re-park the quiet standing connect
+        /// (BLEManager keeps its 10-minute floor). Without this a pause tripped at night stranded the strap
+        /// until the app was opened (field log 20 Dec 2026: 9.5 hours without history).
+        case retryPausedReconnect
     }
 
     static func taskIdentifier(bundleId: String?) -> String {
@@ -35,8 +39,11 @@ enum BackgroundSyncScheduler {
         now.addingTimeInterval(refreshIntervalSeconds)
     }
 
-    static func plan(connected: Bool, bonded: Bool, backfilling: Bool) -> RefreshPlan {
-        guard connected, bonded else { return .awaitReconnect }
+    static func plan(connected: Bool, bonded: Bool, backfilling: Bool,
+                     reconnectPaused: Bool = false) -> RefreshPlan {
+        guard connected, bonded else {
+            return reconnectPaused && !connected ? .retryPausedReconnect : .awaitReconnect
+        }
         return backfilling ? .joinOffload : .startOffload
     }
 

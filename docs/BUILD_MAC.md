@@ -49,7 +49,7 @@ xcodebuild -scheme NoopLite -destination 'platform=iOS Simulator,name=iPhone 16'
 
 ## 6. Build the iPhone app
 
-No Mac at hand? CI builds an unsigned `.ipa` on every push; see [INSTALL_IPHONE.md](INSTALL_IPHONE.md).
+No Mac at hand? CI builds an unsigned `.ipa` on every merge to `main` or a manual run; see [INSTALL_IPHONE.md](INSTALL_IPHONE.md).
 
 The iOS Simulator has no Bluetooth, so the app must run on a real iPhone to talk to the strap.
 

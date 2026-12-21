@@ -58,23 +58,28 @@ final class WorkoutDynamicAxisTests: XCTestCase {
         for seconds in [1, 2, 19, 60, 180, 480, 1_200] {
             let label = render(WorkoutDynamicAxis(), flat(seconds))?.leftLabel
             XCTAssertNotNil(label)
-            XCTAssertNotEqual(label, "-0 min")
+            XCTAssertNotEqual(label, "0 min")
         }
-        XCTAssertEqual(render(WorkoutDynamicAxis(), flat(180))?.leftLabel, "-8 min")
-        XCTAssertEqual(render(WorkoutDynamicAxis(), flat(1_200))?.leftLabel, "-20 min")
+        XCTAssertEqual(render(WorkoutDynamicAxis(), flat(180))?.leftLabel, "8 min")
+        XCTAssertEqual(render(WorkoutDynamicAxis(), flat(1_200))?.leftLabel, "20 min")
     }
 
-    func testTicksAreWholeMinutesWithRoomBetweenThem() throws {
-        let plot = try XCTUnwrap(render(WorkoutDynamicAxis(), flat(1_800)))
-        XCTAssertFalse(plot.ticks.isEmpty)
-        XCTAssertEqual(plot.ticks.map(\.x), plot.ticks.map(\.x).sorted())
-        for (a, b) in zip(plot.ticks, plot.ticks.dropFirst()) {
-            XCTAssertGreaterThanOrEqual((b.x - a.x) * widthPt, LivePlotBuilder.tickGapPt - 0.001)
+    func testOneMarkThatDriftsLeftWithTheLineThenHandsOver() throws {
+        var axis = WorkoutDynamicAxis()
+        var previous: LiveTick?
+        var handovers = 0
+        for seconds in stride(from: 300, through: 3_600, by: 10) {
+            let plot = try XCTUnwrap(axis.plot(flat(seconds), widthPt: widthPt))
+            XCTAssertEqual(plot.ticks.count, 1, "\(seconds) s: exactly one mark")
+            let tick = try XCTUnwrap(plot.ticks.first)
+            XCTAssertTrue((0.25...0.75).contains(tick.x), "\(seconds) s: near the middle, x \(tick.x)")
+            XCTAssertFalse(tick.label.hasPrefix("-"))
+            if let previous {
+                if tick.x > previous.x { handovers += 1 } else { XCTAssertLessThanOrEqual(tick.x, previous.x) }
+            }
+            previous = tick
         }
-        let early = try XCTUnwrap(render(WorkoutDynamicAxis(), flat(300)))
-        XCTAssertEqual(early.ticks.map(\.label), ["-4", "-2", "-1"])
-        // (60 / 480)^0.65 from the right: 1 min ago sits about a quarter in from "now".
-        XCTAssertEqual(try XCTUnwrap(early.ticks.last).x, 1 - 0.259, accuracy: 0.002)
+        XCTAssertGreaterThan(handovers, 2, "a newer minute takes over when the mark leaves the middle")
     }
 
     func testNoDataPlotsNothing() {
@@ -107,8 +112,8 @@ final class WorkoutDynamicAxisTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(drawn.points.count, 2, "axis \(index)")
             XCTAssertEqual(Set(drawn.points.map(\.segment)).count, 1, "axis \(index): one line, not one segment per point")
         }
-        // The Squeezed window of a 19 s session is 20 s: its label reads "-0 min" (why Dynamic has a floor).
-        XCTAssertEqual(try XCTUnwrap(render(SqueezedTimeAxis(), values)).leftLabel, "-0 min")
+        // The Squeezed window of a 19 s session is 20 s: its label reads "0 min" (why Dynamic has a floor).
+        XCTAssertEqual(try XCTUnwrap(render(SqueezedTimeAxis(), values)).leftLabel, "0 min")
     }
 
     func testWorkoutWindowDropsSamplesBeforeStartAndAGapMarkerBeforeIt() {
@@ -128,5 +133,33 @@ final class WorkoutDynamicAxisTests: XCTestCase {
         XCTAssertEqual(ten.windowSeconds, LiveRange.tenMinutesSeconds)
         let dynamic = try XCTUnwrap(render(WorkoutGraphRange.dynamic.makeAxis(), flat(100)))
         XCTAssertEqual(dynamic.windowSeconds, WorkoutDynamicAxis.minWindowSeconds)
+    }
+
+    // MARK: Old parts of the line hold still
+
+    /// Oskar, 2026-12-18: the left end "moved up and down like a snake" with no scale change. Pixel-column
+    /// buckets re-cut the seconds on every redraw; time-aligned blocks keep each average fixed.
+    func testOlderPartOfTheLineDoesNotWriggleBetweenRedraws() throws {
+        let values: [Double?] = (0..<1_300).map { second -> Double? in
+            let t = Double(second)
+            let slow: Double = 12 * sin(t / 23)
+            let fast: Double = 5 * sin(t / 7)
+            return 70 + slow + fast
+        }
+        var changed = 0, compared = 0
+        for seconds in stride(from: 1_200, to: 1_260, by: 1) {
+            var axis = WorkoutDynamicAxis()
+            let before = try XCTUnwrap(axis.plot(Array(values.prefix(seconds)), widthPt: widthPt))
+            var next = WorkoutDynamicAxis()
+            let after = try XCTUnwrap(next.plot(Array(values.prefix(seconds + 1)), widthPt: widthPt))
+            // Points shift right-to-left between redraws, so match heights, not positions.
+            let oldAfter = Set(after.points.map(\.bpm))
+            for bpm in before.points.filter({ $0.x < 0.5 }).map(\.bpm) {
+                compared += 1
+                if !oldAfter.contains(bpm) { changed += 1 }
+            }
+        }
+        XCTAssertGreaterThan(compared, 1_000)
+        XCTAssertLessThan(Double(changed) / Double(compared), 0.05, "older points keep their height second to second")
     }
 }

@@ -1,7 +1,7 @@
 import XCTest
 @testable import NoopLite
 
-/// "Live HR in background" off must really stop the per-second standard heart rate in the background.
+/// Live heart rate Auto (formerly "Live HR in background" off) must really stop the per-second standard heart rate in the background.
 @MainActor
 final class StandardHRPauseTests: XCTestCase {
 

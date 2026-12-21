@@ -88,7 +88,7 @@ struct AlarmRingingPresentation: ViewModifier {
     func body(content: Content) -> some View {
         content
             .fullScreenCover(isPresented: $showCover) {
-                AlarmRingingView(label: label, time: time, onStop: { model.stopRinging() }).themed()
+                AlarmRingingView(label: label, time: time, onStop: { model.stopRinging() }).floatingMarkHost().themed()
             }
             .onChange(of: model.ringing != nil, initial: true) { _, ringing in
                 if ringing { present() } else { ringEnded() }

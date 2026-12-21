@@ -86,8 +86,11 @@ struct LivePlot: Equatable {
     let points: [LivePlotPoint]
     let ticks: [LiveTick]
     let yRange: ClosedRange<Double>
+    /// The only bpm labels: the low and high of the drawn line (one value when flat). Gridline values
+    /// changed with every rescale and read as noise (Oskar, 2026-12-18).
+    let yLabels: [Double]
     let windowSeconds: Int
-    /// Label at the left edge ("-10 min", "-2.5h").
+    /// Label at the left edge ("10 min", "2.5 h"): how long ago the window starts.
     var leftLabel: String { LivePlotBuilder.spanLabel(windowSeconds) }
 }
 
@@ -100,16 +103,10 @@ enum LivePlotBuilder {
     /// The y range pads the data by this much and rounds out to 10 bpm.
     static let yPadBpm = 6.0
     static let yStepBpm = 10.0
-    /// Ticks keep this much room between them, from the left label and from "now".
-    static let tickGapPt = 28.0
-    static let tickLeftClearPt = 34.0
-    static let tickRightClearPt = 30.0
-    /// Ticks closer than this to the window's start are dropped (the left label covers it).
-    static let tickStartClearSeconds = 20
 
     /// Points and ticks for `values` (per second, newest last) over the newest `window` seconds,
     /// where `fraction(age)` is the share of the width from the right edge. nil without data.
-    static func build(_ values: [Double?], window: Int, widthPt: Double, tickMinutes: [Int],
+    static func build(_ values: [Double?], window: Int, widthPt: Double, mark: inout DriftingMark,
                       fraction: (Double) -> Double) -> LivePlot? {
         let width = max(widthPt, 1)
         let columns = bucket(values, window: window, width: width, fraction: fraction)
@@ -121,22 +118,31 @@ enum LivePlotBuilder {
         let lo = points.map(\.bpm).min() ?? 0, hi = points.map(\.bpm).max() ?? 0
         let yRange = (((lo - yPadBpm) / yStepBpm).rounded(.down) * yStepBpm)
             ... (((hi + yPadBpm) / yStepBpm).rounded(.up) * yStepBpm)
-        return LivePlot(points: points, ticks: ticks(window: window, width: width, minutes: tickMinutes,
-                                                      fraction: fraction),
-                        yRange: yRange, windowSeconds: window)
+        let yLabels = lo.rounded() == hi.rounded() ? [lo.rounded()] : [lo.rounded(), hi.rounded()]
+        let tick = mark.update(count: values.count, window: window, widthPt: width, fraction: fraction)
+        return LivePlot(points: points, ticks: tick.map { [$0] } ?? [], yRange: yRange, yLabels: yLabels,
+                        windowSeconds: window)
     }
 
     private struct Column {
-        let key: Int
+        /// Centre of the block, 0...width points from the left.
+        let xPt: Double
         var sum: Double
         var count: Int
         /// Count of reading gaps between this column's first sample and now (0 = newest stretch).
         let gapsSinceNow: Int
     }
 
+    /// Seconds are averaged in blocks aligned to the session's own seconds (a block of 4 is always
+    /// seconds 0-3, 4-7, ...). Blocks split top-down from `2^maxBlockPower` while the block's newest
+    /// second would still be wider than one `columnPt` at that size, so every second of a block agrees
+    /// on its size. A block's average never changes once complete; it only merges with its twin when it
+    /// has aged into a stretch squeezed twice as hard. Pixel-column
+    /// buckets re-cut the seconds every redraw, so old parts of the line wriggled (Oskar, 2026-12-18).
     private static func bucket(_ values: [Double?], window: Int, width: Double,
                                fraction: (Double) -> Double) -> [Column] {
-        var byKey: [Int: Column] = [:]
+        struct Key: Hashable { let size: Int; let start: Int }
+        var byKey: [Key: Column] = [:]
         let n = values.count
         // A break in the line is a break in the readings, never a jump between columns: an axis that
         // stretches the newest seconds (the workout's Dynamic range) puts neighbouring seconds many
@@ -154,13 +160,34 @@ enum LivePlotBuilder {
             if inGap { gaps += 1 }
             inGap = false
             seenValue = true
-            let x = width - fraction(Double(age) + 0.5) * width
-            let key = Int((x / columnPt).rounded(.down))
-            byKey[key, default: Column(key: key, sum: 0, count: 0, gapsSinceNow: gaps)].sum += v
-            byKey[key, default: Column(key: key, sum: 0, count: 0, gapsSinceNow: gaps)].count += 1
+            let size = blockSeconds(second: i, newest: n - 1, width: width, fraction: fraction)
+            let key = Key(size: size, start: i / size * size)
+            if byKey[key] == nil {
+                let centreAge = Double(n - 1 - key.start) - Double(size) / 2 + 0.5
+                let xPt = width - fraction(max(0, centreAge)) * width
+                byKey[key] = Column(xPt: xPt, sum: 0, count: 0, gapsSinceNow: gaps)
+            }
+            byKey[key]?.sum += v
+            byKey[key]?.count += 1
         }
-        let maxKey = Int((width / columnPt).rounded(.down))
-        return byKey.values.filter { $0.key >= 0 && $0.key <= maxKey }.sorted { $0.key < $1.key }
+        return byKey.values.filter { $0.xPt >= 0 && $0.xPt <= width }.sorted { $0.xPt < $1.xPt }
+    }
+
+    /// Largest block: 2^12 s (68 min), more than one column even across a 12 h session.
+    static let maxBlockPower = 12
+
+    /// Size (seconds, a power of two) of the aligned block that holds `second`. Decided from the block's
+    /// own newest second only, so all of its seconds get the same answer.
+    static func blockSeconds(second: Int, newest: Int, width: Double, fraction: (Double) -> Double) -> Int {
+        var size = 1 << maxBlockPower
+        while size > 1 {
+            let blockNewest = min(second / size * size + size - 1, newest)
+            let age = Double(newest - blockNewest)
+            let ptPerSecond = max(1e-9, (fraction(age + 1) - fraction(age)) * width)
+            guard Double(size) > columnPt / ptPerSecond else { break }
+            size /= 2
+        }
+        return size
     }
 
     /// Column means, gaussian-smoothed over ±2 neighbours of the same segment where sparse.
@@ -173,7 +200,7 @@ enum LivePlotBuilder {
         }
         let means = columns.map { $0.sum / Double($0.count) }
         return columns.indices.map { i in
-            let x = min(1, (Double(columns[i].key) * columnPt + columnPt / 2) / width)
+            let x = min(1, columns[i].xPt / width)
             guard columns[i].count < smoothBelowSamples else {
                 return LivePlotPoint(x: x, bpm: means[i], segment: segments[i])
             }
@@ -189,33 +216,14 @@ enum LivePlotBuilder {
         }
     }
 
-    private static func ticks(window: Int, width: Double, minutes: [Int],
-                              fraction: (Double) -> Double) -> [LiveTick] {
-        var candidates: [(x: Double, age: Int)] = []
-        for minute in minutes {
-            let age = minute * 60
-            guard age < window - tickStartClearSeconds else { continue }
-            candidates.append((x: width - fraction(Double(age)) * width, age: age))
-        }
-        candidates.sort { $0.x < $1.x }
-        var kept: [LiveTick] = []
-        var lastX = tickLeftClearPt
-        for c in candidates where c.x - lastX >= tickGapPt && c.x <= width - tickRightClearPt {
-            kept.append(LiveTick(x: c.x / width, label: agoLabel(c.age)))
-            lastX = c.x
-        }
-        return kept
-    }
-
-    /// "-15", "-1h", "-2.5h": how long ago, in minutes under an hour.
+    /// "3 min", "1 h", "2.5 h": how long ago, in whole minutes (rounded down) under an hour, no minus sign.
     static func agoLabel(_ seconds: Int) -> String {
-        if seconds >= 3_600 { return "-\(hours(seconds))h" }
-        return "-\(Int((Double(seconds) / 60).rounded()))"
+        seconds >= 3_600 ? "\(hours(seconds)) h" : "\(max(1, seconds / 60)) min"
     }
 
-    /// "-10 min" under an hour, else "-2.5h".
+    /// "10 min" under an hour, else "2.5 h".
     static func spanLabel(_ seconds: Int) -> String {
-        seconds >= 3_600 ? "-\(hours(seconds))h" : "-\(Int((Double(seconds) / 60).rounded())) min"
+        seconds >= 3_600 ? "\(hours(seconds)) h" : "\(Int((Double(seconds) / 60).rounded())) min"
     }
 
     private static func hours(_ seconds: Int) -> String {
@@ -236,11 +244,13 @@ protocol LiveTimeAxis {
 /// Plain sliding window: the last `seconds`, evenly spaced.
 struct LinearTimeAxis: LiveTimeAxis {
     let seconds: Int
-    let tickMinutes: [Int]
+    private var mark = DriftingMark()
 
-    func plot(_ values: [Double?], widthPt: Double) -> LivePlot? {
+    init(seconds: Int) { self.seconds = seconds }
+
+    mutating func plot(_ values: [Double?], widthPt: Double) -> LivePlot? {
         let span = Double(max(1, seconds))
-        return LivePlotBuilder.build(values, window: seconds, widthPt: widthPt, tickMinutes: tickMinutes) {
+        return LivePlotBuilder.build(values, window: seconds, widthPt: widthPt, mark: &mark) {
             min(1, $0 / span)
         }
     }
@@ -248,9 +258,8 @@ struct LinearTimeAxis: LiveTimeAxis {
 
 /// The Squeezed range (`SqueezeAxis`): dynamic window, eased while live, effort-weighted widths.
 struct SqueezedTimeAxis: LiveTimeAxis {
-    /// Uneven by design: flat hours shrink, so labels say how long ago.
-    static let tickMinutes = [1, 5, 15, 30, 60, 120, 180, 240, 360, 480]
     private(set) var shownWindow: Double?
+    private var mark = DriftingMark()
 
     mutating func plot(_ values: [Double?], widthPt: Double) -> LivePlot? {
         let elapsed = values.count
@@ -261,7 +270,7 @@ struct SqueezedTimeAxis: LiveTimeAxis {
         shownWindow = shown
         let window = max(1, Int(shown.rounded()))
         let scale = SqueezeAxis.scale(detection, elapsed: elapsed, window: window, widthPt: widthPt)
-        return LivePlotBuilder.build(values, window: window, widthPt: widthPt, tickMinutes: Self.tickMinutes) {
+        return LivePlotBuilder.build(values, window: window, widthPt: widthPt, mark: &mark) {
             scale.fraction(age: $0)
         }
     }

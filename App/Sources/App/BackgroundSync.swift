@@ -18,7 +18,7 @@ import BackgroundTasks
 final class BackgroundSync {
     private let ble: BLEManager
     private let live: LiveState
-    /// The "Live HR in background" setting (AppModel.continuousSync), read at each wake.
+    /// Live heart rate mode Always (`LiveHrMode`), read at each wake.
     private let liveHrInBackground: () -> Bool
     private var wakes = SyncWakeLog()
     private var cancellables = Set<AnyCancellable>()
@@ -30,6 +30,8 @@ final class BackgroundSync {
     private var refreshTask: BGTask?
     #endif
     private var refreshBegunAt: Date?
+    /// Runs after each offload ends (AppModel writes the `Battery:` line there).
+    var onSyncEnded: (() -> Void)?
 
     init(ble: BLEManager, live: LiveState, liveHrInBackground: @escaping () -> Bool) {
         self.ble = ble
@@ -109,7 +111,8 @@ final class BackgroundSync {
         }
         wake(.bgRefresh)
         let plan = BackgroundSyncScheduler.plan(connected: live.connected, bonded: live.bonded,
-                                                backfilling: live.backfilling)
+                                                backfilling: live.backfilling,
+                                                reconnectPaused: ble.reconnectPausedForBondLoop)
         log("BGRefresh: granted, plan=\(plan.rawValue)")
         switch plan {
         case .startOffload:
@@ -121,6 +124,10 @@ final class BackgroundSync {
             break   // offloadEnded completes it
         case .awaitReconnect:
             completeRefresh(success: true, reason: "no strap link, auto-reconnect pending")
+        case .retryPausedReconnect:
+            // Logs "parking a standing connect" when the floor allows; otherwise the floor holds.
+            ble.standingConnectWhilePausedIfDue()
+            completeRefresh(success: true, reason: "auto-reconnect paused, standing connect re-parked if due")
         }
     }
     #endif
@@ -146,6 +153,7 @@ final class BackgroundSync {
 
     private func offloadEnded() {
         log(wakes.offloadEnded(now: Date(), rows: ble.sessionRowsPersisted, batteryPct: live.batteryPct))
+        onSyncEnded?()
         endOffloadTask(reason: "offload ended")
         completeRefresh(success: true, reason: "offload ended")
     }

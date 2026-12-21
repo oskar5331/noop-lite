@@ -1,31 +1,24 @@
 import SwiftUI
-import UIKit
 
-/// Settings → Experiments → Strap test, on the design canvas's Strap test board: Checks, Tools,
-/// Live events, Copy report. See `StrapProbe` for what it may send; this screen only lays out the
-/// same probe actions (buzz cap, reboot and test-alarm confirmations unchanged).
+/// Settings → Experiments → Strap test, the variant B hub: status card, a restore banner while an alarm
+/// test holds the strap, Tests (one pushed page per strap capability), Tools, Live events. New tests get
+/// their own page under Tests. See `StrapProbe` for what may be sent; this screen only lays out the same
+/// probe actions (buzz cap, reboot and test-alarm confirmations unchanged).
 struct StrapTestView: View {
     @Environment(\.theme) private var theme
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var live: LiveState
-    @State private var confirmReboot = false
-    @State private var confirmTestAlarm = false
-    @State private var copied = false
-
-    private var ready: Bool { live.connected && live.encryptedBond }
 
     var body: some View {
         List {
-            checksSection
-            alarmSection
-            AlarmSlotTestSection().disabled(!ready)
-            EffectExplorerSection().disabled(!ready)
-            DoubleTapTestSection(test: model.doubleTapTest)
+            Section { statusCard }
+            AlarmTestBanner(onPage: false)
+            testsSection
             toolsSection
             eventsSection
         }
         .groupedList()
-        .safeAreaInset(edge: .bottom) { copyReport }
+        .listSectionSpacing(.compact)
         .navigationTitle("Strap test")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(theme.bg, for: .navigationBar)
@@ -34,88 +27,75 @@ struct StrapTestView: View {
         }
     }
 
-    // MARK: Checks
+    // MARK: Status
 
-    private var checksSection: some View {
+    private var ready: Bool { live.connected && live.encryptedBond }
+
+    private var statusCard: some View {
+        HStack(spacing: ThemeSpace.s3) {
+            Circle()
+                .fill(ready ? theme.success : theme.warning)
+                .frame(width: ComponentMetrics.statusCardDot, height: ComponentMetrics.statusCardDot)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: ThemeSpace.s1 / 2) {
+                Text(live.connectionStatusLabel).textStyle(ThemeType.body.semibold).foregroundStyle(theme.ink)
+                Text(live.lastEvent.map { "Last event: \($0)" } ?? "No strap event yet")
+                    .textStyle(ThemeType.footnote.regular).foregroundStyle(theme.inkMuted)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let pct = live.batteryPct {
+                Text("\(Int(pct))%").textStyle(ThemeType.footnote.regular).foregroundStyle(theme.inkMuted)
+            }
+        }
+        .padding(.vertical, ThemeSpace.s1)
+        .accessibilityElement(children: .combine)
+        .listRowBackground(theme.surface)
+    }
+
+    // MARK: Tests
+
+    private var testsSection: some View {
         Section {
-            CheckRow(title: "Status", detail: live.lastEvent.map { "Last event: \($0)" } ?? "No strap event yet") {
-                ResultChip(kind: ready ? .pass : .waiting, text: live.connectionStatusLabel)
+            NavigationLink { BuzzTestPage() } label: {
+                hubRow("Buzz", detail: "Buzz now, Effect lab")
             }
-            CheckRow(title: "Double-tap",
-                     detail: model.doubleTapCount > 0 ? "\(model.doubleTapCount) this run" : "Tap the strap twice") {
-                ResultChip(kind: model.doubleTapCount > 0 ? .pass : .waiting,
-                           text: model.doubleTapCount > 0 ? "Seen" : "Waiting")
+            NavigationLink { AlarmsTestPage() } label: {
+                hubRow("Alarms", detail: "Test alarm, slot tests, read, disarm") {
+                    if AlarmSlotTestPlan.isActive(until: model.slotTestActiveUntil, now: Date()) {
+                        StateChip(text: "Running", warning: true)
+                    }
+                }
             }
-            CheckRow(title: "Buzz", detail: "Still buzzing? Double-tap the strap or reboot it.") {
-                EmptyView()
+            NavigationLink { DoubleTapTestPage() } label: {
+                hubRow("Double-tap", detail: "Seen check, delay test") {
+                    if model.doubleTapCount > 0 { StateChip(text: "Seen \(model.doubleTapCount)×") }
+                }
             }
-            buzzChoices
-            CheckRow(title: "Alarm in \(StrapProbe.testAlarmLeadMinutes) minutes",
-                     detail: "Replaces your alarm list until you restore it") {
-                RunButton(label: "Set test alarm") { confirmTestAlarm = true }
-                    .disabled(!ready)
-            }
-            .confirmationDialog("Replace the alarm on the strap?", isPresented: $confirmTestAlarm,
-                                titleVisibility: .visible) {
-                Button("Set test alarm") { model.probeAlarmSoon() }
-            } message: {
-                Text("The test alarm replaces your alarm list until you tap Restore.")
+            NavigationLink { LockScreenTestPage() } label: {
+                hubRow("Lock Screen", detail: "Test card, Shortcuts")
             }
         } header: {
-            GroupHeader("Checks")
+            GroupHeader("Tests")
         }
         .groupedRows()
     }
 
-    private var buzzChoices: some View {
-        HStack(spacing: ThemeSpace.s2) {
-            ForEach(StrapProbe.buzzChoices, id: \.self) { n in
-                Button("×\(n)") { model.probeBuzz(loops: n) }
-                    .buttonStyle(.secondary)
-                    .accessibilityLabel("Buzz \(n) times")
-            }
-        }
-    }
-
-    // MARK: Alarm
-
-    private var alarmSection: some View {
-        Section {
-            ActionRow(title: "Read back stored alarm") { model.probeReadAlarm() }
-            ActionRow(title: "Disarm alarm") { model.probeDisarm() }
-            ActionRow(title: "Restore my alarm list") { model.probeRestoreDailyAlarm() }
-        } header: {
-            GroupHeader("Alarm")
-        } footer: {
-            GroupFooter("Tap Restore when done.")
-        }
-        .disabled(!ready)
-        .groupedRows()
+    private func hubRow<Trailing: View>(_ title: String, detail: String,
+                                        @ViewBuilder trailing: () -> Trailing = { EmptyView() }) -> some View {
+        DetailRow(title, detail: detail, trailing: trailing)
+            .frame(minHeight: ComponentMetrics.navRowHeight)
     }
 
     // MARK: Tools
 
     private var toolsSection: some View {
         Section {
-            NavigationLink {
-                DebugToolsView()
-            } label: {
-                Text("Debug log")
+            NavigationLink { DebugToolsView() } label: {
+                hubRow("Debug log", detail: "Mark, notes, share with Claude")
             }
-            ActionRow(title: "Reboot strap") { confirmReboot = true }
-                .disabled(!live.connected)
-                .confirmationDialog("Reboot the strap?", isPresented: $confirmReboot, titleVisibility: .visible) {
-                    Button("Reboot", role: .destructive) { model.probeReboot() }
-                } message: {
-                    Text("The strap restarts and reconnects by itself. Stored data on the strap is kept.")
-                }
-            ActionRow(title: "Show test card now") { model.probeShowTestCard() }
-            ActionRow(title: "End test cards") { model.probeEndTestCards() }
+            RebootRow(detail: "Stops a buzz that won't end")
         } header: {
             GroupHeader("Tools")
-        } footer: {
-            GroupFooter("Reboot stops a buzz that won't end. The test card is a Lock Screen countdown; "
-                        + "the Shortcuts action \"Show test card\" starts the same one.")
         }
         .groupedRows()
     }
@@ -134,58 +114,50 @@ struct StrapTestView: View {
 
     /// Newest strap log lines shown under Live events.
     static let eventLines = 40
-
-    private var copyReport: some View {
-        Button {
-            UIPasteboard.general.string = model.debugLogger?.clipboardText() ?? live.exportableLogText()
-            copied = true
-        } label: {
-            Label(copied ? "Copied" : "Copy report", systemImage: "doc.on.doc")
-        }
-        .buttonStyle(.secondary)
-        .padding(.horizontal, ThemeSpace.s4)
-        .padding(.vertical, ThemeSpace.s2)
-        .background(theme.bg)
-    }
 }
 
-/// A check: title (body ink) over a detail line (footnote ink-muted), with a trailing chip or button.
-private struct CheckRow<Trailing: View>: View {
-    @Environment(\.theme) private var theme
-    let title: String
-    let detail: String
-    @ViewBuilder let trailing: Trailing
+/// "Alarm test running until 11:32 · Restore" while a test alarm, slot test or effect alarm holds the
+/// strap's slots. The one Restore action on every page (the hub, Alarms, the Effect lab arm).
+struct AlarmTestBanner: View {
+    @EnvironmentObject private var model: AppModel
+    /// On the Alarms page the banner reads "Running until…", on the hub "Alarm test running until…".
+    let onPage: Bool
 
     var body: some View {
-        HStack(spacing: ThemeSpace.s3) {
-            VStack(alignment: .leading, spacing: ThemeSpace.s1 / 2) {
-                Text(title).textStyle(ThemeType.body).foregroundStyle(theme.ink)
-                Text(detail).textStyle(ThemeType.footnote.regular).foregroundStyle(theme.inkMuted)
+        if let until = model.slotTestActiveUntil,
+           AlarmSlotTestPlan.isActive(until: until, now: Date()) {
+            let time = AppModel.logTimeFormatter.string(from: until).prefix(Self.hourMinuteChars)
+            Section {
+                NoticeBanner(title: onPage ? "Running until \(time)" : "Alarm test running until \(time)",
+                             detail: onPage ? "Restores by itself after that." : "Your alarms are off the strap.",
+                             action: onPage ? "Restore now" : "Restore") {
+                    model.probeRestoreDailyAlarm()
+                }
             }
-            Spacer(minLength: ThemeSpace.s2)
-            trailing
         }
-        .frame(minHeight: ComponentMetrics.checkRowHeight)
     }
+
+    /// "HH:mm" out of the log's "HH:mm:ss".
+    private static let hourMinuteChars = 5
 }
 
-/// Round 44 pt run button on surface-2 (play glyph in ink).
-private struct RunButton: View {
-    @Environment(\.theme) private var theme
-    @Environment(\.isEnabled) private var isEnabled
-    let label: String
-    let action: () -> Void
+/// Reboot strap with its confirmation (hub Tools and Buzz › Stuck buzzing?).
+struct RebootRow: View {
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var live: LiveState
+    @State private var confirm = false
+    let detail: String
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: "play.fill")
-                .font(.system(size: ComponentMetrics.chipGlyph + ThemeSpace.s1))
-                .foregroundStyle(theme.ink)
-                .frame(width: ThemeSize.touchMin, height: ThemeSize.touchMin)
-                .background(theme.surface2, in: Circle())
-                .opacity(isEnabled ? 1 : ComponentMetrics.disabledOpacity)
+        DetailRow("Reboot strap", detail: detail) {
+            Button("Reboot") { confirm = true }
+                .buttonStyle(.pill(.danger))
+                .disabled(!live.connected)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
+        .confirmationDialog("Reboot the strap?", isPresented: $confirm, titleVisibility: .visible) {
+            Button("Reboot", role: .destructive) { model.probeReboot() }
+        } message: {
+            Text("The strap restarts and reconnects by itself. Stored data on the strap is kept.")
+        }
     }
 }

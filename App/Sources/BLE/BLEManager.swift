@@ -1310,6 +1310,10 @@ public final class BLEManager: NSObject, ObservableObject {
     /// probing a #617-paused link costs one bounded cycle and self-heals the same way); nil whenever the
     /// pause clears. Never persisted.
     private var bondLoopPausedAt: Date?
+    /// noop-lite: a park asked for while the link was still up; the paused disconnect branch honours it.
+    private var parkPausedConnectAtLinkDown = false
+    /// Read by `BackgroundSync` so a background wake can retry the parked connect while paused.
+    var reconnectPausedForBondLoop: Bool { autoReconnectPausedForBondLoop }
     /// NotificationCenter token for the app-foreground salvage probe (installForegroundSalvageProbe).
     private var foregroundSalvageObserver: NSObjectProtocol?
     /// Multi-WHOOP stale-pin recovery (#52). Consecutive "Encryption/Authentication is insufficient" bond
@@ -1972,12 +1976,23 @@ public final class BLEManager: NSObject, ObservableObject {
     /// `bondLoopPausedAt` so a strap that is reachable and still refusing gets one attempt per window
     /// rather than a connect/refuse spin.
     func standingConnectWhilePausedIfDue(now: Date = Date(), justTripped: Bool = false) {
-        let since = justTripped ? nil : bondLoopPausedAt.map { now.timeIntervalSince($0) }
-        guard BLEManager.shouldStandingConnectWhilePaused(
-            pausedForBondLoop: autoReconnectPausedForBondLoop,
-            connected: state.connected,
-            intentionalDisconnect: intentionalDisconnect,
-            secondsSincePauseTripped: since) else { return }
+        // noop-lite: the trip runs inside the disconnect, before teardown marks the link down, so the old
+        // `connected` guard skipped the park and stranded the strap for hours (field log 20 Dec 2026).
+        let deferred = parkPausedConnectAtLinkDown
+        parkPausedConnectAtLinkDown = false
+        let since = (justTripped || deferred) ? nil : bondLoopPausedAt.map { now.timeIntervalSince($0) }
+        switch PausedReconnectPolicy.parkStep(pausedForBondLoop: autoReconnectPausedForBondLoop,
+                                              connected: state.connected,
+                                              intentionalDisconnect: intentionalDisconnect,
+                                              secondsSincePauseTripped: since,
+                                              floorSeconds: Self.bondLoopSalvageFloorSeconds) {
+        case .skip: return
+        case .parkWhenLinkDown:
+            parkPausedConnectAtLinkDown = true
+            log("Bond-loop pause: link still up - parking the standing connect once it is down")
+            return
+        case .park: break
+        }
         bondLoopPausedAt = now
         log("Bond-loop pause: parking a standing connect so the strap is claimed the moment it is reachable (#1539) - the give-up stays latched")
         issueStandingConnect(whilePausedForBondLoop: true)
@@ -4809,7 +4824,9 @@ extension BLEManager: @preconcurrency CBCentralManagerDelegate {
         // path shows) rather than letting the link loop silently and drain the battery.
         let connTimedOut: Bool = (error as? CBError)?.code == .connectionTimeout
         let sinceBond = bondedAt.map { Date().timeIntervalSince($0) }
-        if postBondLoop.connectionEnded(wasBonded: bondedAt != nil,
+        // noop-lite: on the 5.0 a drop after an acked hello is a weak link, not the WHOOP 4 loop.
+        let countsTowardLoop = PausedReconnectPolicy.countsTowardBondLoop(isWhoop5: isWhoop5)
+        if postBondLoop.connectionEnded(wasBonded: bondedAt != nil && countsTowardLoop,
                                         secondsSinceBond: sinceBond,
                                         timedOut: connTimedOut && !intentionalDisconnect) {
             log("Bond-loop (#617): \(postBondLoop.consecutiveBondTimeouts) bond-then-timeout cycles — surfacing the re-pair guide and pausing auto-reconnect")

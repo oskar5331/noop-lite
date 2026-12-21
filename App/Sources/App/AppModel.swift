@@ -26,6 +26,7 @@ final class AppModel: ObservableObject {
     static let selectedModelKey = "selectedWhoopModel"   // the key `WhoopModel.persisted` reads
     static let experimentsEnabledKey = "noopLite.experimentsEnabled"
     static let slotTestActiveUntilKey = "noopLite.slotTestActiveUntil"
+    /// The old "Live HR in background" switch; no longer read (see `LiveHrMode.defaultsKey`).
     static let continuousSyncKey = "noopLite.continuousSync"
     static let strapOffReminderKey = "noopLite.strapOffReminder"
     static let strapOffDelayKey = "noopLite.strapOffDelayMinutes"
@@ -54,8 +55,12 @@ final class AppModel: ObservableObject {
     /// Lock Screen / Dynamic Island banner while a workout records.
     let workoutLiveActivity: WorkoutLiveActivityController
     let doubleTapTest: DoubleTapTest
+    /// Debug log › Options › Floating Mark button (off by default).
+    let floatingMark: FloatingMarkSettings
     /// BGAppRefreshTask + background-task assertions around background offloads, and their log.
     let backgroundSync: BackgroundSync
+    /// Battery: lines at every sync and the Debug log battery test.
+    let battery: BatteryMonitor
     private let doubleTapNotifier: DoubleTapNotifier
 
     /// The strap family the user pairs. noop-lite targets WHOOP 5.0, so that is the default.
@@ -94,19 +99,21 @@ final class AppModel: ObservableObject {
     @Published var slotTestActiveUntil: Date? = UserDefaults.standard.object(forKey: AppModel.slotTestActiveUntilKey) as? Date {
         didSet { UserDefaults.standard.set(slotTestActiveUntil, forKey: Self.slotTestActiveUntilKey) }
     }
-    /// Fires at the slot test's end time to put the alarm list back if the user never taps End test.
+    /// Fires at the slot test's end time to put the alarm list back if the user never taps Restore.
     var slotTestEndTimer: Timer?
-    /// Settings → "Live HR in background" (stored as continuous sync): live heart rate + beat-to-beat
-    /// stay on in the background too, so every beat is banked. Off releases the stream when the app
-    /// leaves the foreground (`exitLiveMode`) and `enterLiveMode` re-arms it on return; history still
-    /// syncs on strap events, reconnects and background refresh. Off also pauses the standard 0x2A37
-    /// heart rate in the background (`StandardHRPause`), so the app can sleep. On by default.
-    @Published var continuousSync: Bool {
+    /// Settings → Live heart rate (`LiveHrMode`). Always holds live heart rate + beat-to-beat on in the
+    /// background too, so every beat is banked. Auto releases the stream when the app leaves the
+    /// foreground (`exitLiveMode`) and `enterLiveMode` re-arms it on return; history still syncs on strap
+    /// events, reconnects and background refresh. Auto also pauses the standard 0x2A37 heart rate in the
+    /// background (`StandardHRPause`), so the app can sleep. Auto by default.
+    @Published var liveHrMode: LiveHrMode {
         didSet {
-            UserDefaults.standard.set(continuousSync, forKey: Self.continuousSyncKey)
-            ble.setKeepRealtimeForData(continuousSync)
+            guard liveHrMode != oldValue else { return }   // re-tapping the selected segment
+            UserDefaults.standard.set(liveHrMode.rawValue, forKey: LiveHrMode.defaultsKey)
+            ble.setKeepRealtimeForData(liveHrMode.keepsLiveInBackground)
             applyStandardHRPause(workoutRecording: workout.active != nil)
-            debugLogger?.record(.state, "live HR in background \(continuousSync ? "on" : "off")")
+            debugLogger?.record(.state, "live heart rate \(liveHrMode.rawValue)")
+            battery.liveHrChanged(liveHr: liveHrWanted(workoutRecording: workout.active != nil))
         }
     }
     /// Settings → Notifications: remind when the strap has been off the wrist for `strapOffDelayMinutes`.
@@ -182,7 +189,7 @@ final class AppModel: ObservableObject {
         ringTracker = Self.loadRingTracker(d)
         stepGoal = Self.loadStepGoal(d)
         experimentsEnabled = d.bool(forKey: Self.experimentsEnabledKey)
-        continuousSync = d.object(forKey: Self.continuousSyncKey) as? Bool ?? true
+        liveHrMode = LiveHrMode.load(d)
         liveMotion = d.object(forKey: Self.liveMotionKey) as? Bool ?? true
         broadcastHr = d.bool(forKey: Self.broadcastHrKey)
         strapOffReminderOn = d.object(forKey: Self.strapOffReminderKey) as? Bool ?? true
@@ -220,11 +227,17 @@ final class AppModel: ObservableObject {
             requestSync: { ble.syncNow() }, log: log)
         self.workoutLiveActivity = WorkoutLiveActivityController(log: log)
         self.doubleTapTest = DoubleTapTest(defaults: d)
+        self.floatingMark = FloatingMarkSettings(defaults: d)
         self.doubleTapNotifier = DoubleTapNotifier(log: log)
-        let liveHrKey = Self.continuousSyncKey
-        self.backgroundSync = BackgroundSync(ble: ble, live: live) { d.object(forKey: liveHrKey) as? Bool ?? true }
-        // Continuous sync is the baseline: hold the live stream open from launch (didSet doesn't run in init).
-        ble.setKeepRealtimeForData(continuousSync)
+        let battery = BatteryMonitor(defaults: d, live: live, log: log)
+        self.battery = battery
+        self.backgroundSync = BackgroundSync(ble: ble, live: live) { LiveHrMode.load(d).keepsLiveInBackground }
+        backgroundSync.onSyncEnded = { [weak self] in
+            guard let self else { return }
+            self.battery.syncEnded(liveHr: self.liveHrWanted(workoutRecording: self.workout.active != nil), mode: self.liveHrMode)
+        }
+        // Always holds the live stream open from launch (didSet doesn't run in init).
+        ble.setKeepRealtimeForData(liveHrMode.keepsLiveInBackground)
         // Strap-off reminder: live wrist changes, banked ones caught up from history, and charging.
         live.onWristChange = { [weak self] on in self?.strapOffReminder.wrist(on: on, at: Date()) }
         live.onBankedWristEvent = { [weak self] on, at in self?.strapOffReminder.bankedWrist(on: on, at: at) }
@@ -278,6 +291,7 @@ final class AppModel: ObservableObject {
             // The value handed in, not `workout.active` (willSet): the clock runs only while recording in the foreground.
             if state == nil { self.stopWorkoutClock() } else if self.appActive, self.workoutClock == nil { self.startWorkoutClock() }
             self.applyStandardHRPause(workoutRecording: state != nil)
+            self.battery.liveHrChanged(liveHr: self.liveHrWanted(workoutRecording: state != nil))
         }.store(in: &cancellables)
         // Frames arrive while locked too, so the rest cues stay on time between HR samples.
         live.onFrameRouted = { [weak self] in self?.clockTick() }
@@ -409,6 +423,7 @@ final class AppModel: ObservableObject {
             workoutLiveActivity.ensureRunning(activity: state.activity, startedAt: state.startedAt, bpm: workout.currentBpm)
         }
         if workout.active != nil { startWorkoutClock() }
+        battery.liveHrChanged(liveHr: true)
         debugLogger?.record(.state, "live mode on (motion \(liveMotion ? "on" : "off"))")
     }
 
@@ -419,13 +434,28 @@ final class AppModel: ObservableObject {
         ble.stopLiveMotion()
         ble.stopRealtime()
         applyStandardHRPause(workoutRecording: workout.active != nil)
+        battery.liveHrChanged(liveHr: liveHrWanted(workoutRecording: workout.active != nil))
         debugLogger?.record(.state, "live mode off")
+    }
+
+    /// Live heart rate wanted right now (Battery log, battery test live hours); see `LiveHrMode`.
+    func liveHrWanted(workoutRecording: Bool) -> Bool {
+        liveHrMode.liveHrWanted(appActive: appActive, workoutRecording: workoutRecording)
+    }
+
+    /// Debug log › Battery test Start / End.
+    func startBatteryTest() {
+        battery.start(liveHr: liveHrWanted(workoutRecording: workout.active != nil), mode: liveHrMode)
+    }
+
+    func endBatteryTest() {
+        battery.end(liveHr: liveHrWanted(workoutRecording: workout.active != nil), mode: liveHrMode)
     }
 
     /// Takes `workoutRecording` from the caller because the workout sink runs in willSet (see above).
     private func applyStandardHRPause(workoutRecording: Bool) {
         ble.setStandardHRPaused(StandardHRPause.shouldPause(
-            appActive: appActive, liveHrInBackground: continuousSync, workoutRecording: workoutRecording))
+            appActive: appActive, liveHrInBackground: liveHrMode.keepsLiveInBackground, workoutRecording: workoutRecording))
     }
 
     // MARK: - Strap

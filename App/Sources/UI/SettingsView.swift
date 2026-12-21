@@ -15,7 +15,6 @@ struct SettingsView: View {
     @State private var exportFormat: Repository.ExportFormat = .csv
     @State private var exportRange: ExportRange = .month
     @State private var exportError: String?
-    @State private var logError: String?
     @State private var preparing = false
     @State private var shareFiles: SharedFiles?
     @State private var dbBytes: Int64?
@@ -136,11 +135,14 @@ struct SettingsView: View {
 
     private var syncSection: some View {
         Section {
-            Toggle("Live HR in background", isOn: $model.continuousSync)
-            Text(model.continuousSync
-                 ? "Every beat is kept while the phone is locked. Uses more battery."
-                 : "Live heart rate stops when you leave the app. History still syncs.")
-                .textStyle(ThemeType.callout).foregroundStyle(theme.inkMuted)
+            VStack(alignment: .leading, spacing: ThemeSpace.s2) {
+                Text("Live heart rate").textStyle(ThemeType.body).foregroundStyle(theme.ink)
+                SegmentedControl(label: "Live heart rate", options: LiveHrMode.allCases, title: \.title,
+                                 selection: $model.liveHrMode)
+                Text(model.liveHrMode.caption)
+                    .textStyle(ThemeType.callout).foregroundStyle(theme.inkMuted)
+            }
+            .padding(.vertical, ThemeSpace.s1)
             Toggle("Motion stream while open", isOn: $model.liveMotion)
             Toggle("Broadcast heart rate", isOn: $model.broadcastHr)
             if let status = live.broadcastHrStatus {
@@ -208,21 +210,10 @@ struct SettingsView: View {
             }
             ValueRow(label: "Used on this iPhone",
                      value: dbBytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "--")
-            ActionRow(title: "Share strap log", action: shareLog)
-            if let logError { Text(logError).textStyle(ThemeType.callout).foregroundStyle(theme.danger) }
         } header: {
             GroupHeader("Home screen and storage")
         }
         .groupedRows()
-    }
-
-    private func shareLog() {
-        logError = nil
-        do {
-            shareFiles = SharedFiles(urls: [try model.exportLogFile()])
-        } catch {
-            logError = error.localizedDescription
-        }
     }
 
     // MARK: Experiments

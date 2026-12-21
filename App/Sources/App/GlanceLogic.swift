@@ -184,8 +184,8 @@ enum LiveRange: String, CaseIterable, Identifiable {
     /// making a new one).
     func makeAxis() -> any LiveTimeAxis {
         switch self {
-        case .fiveMinutes: return LinearTimeAxis(seconds: Self.fiveMinutesSeconds, tickMinutes: [1, 2, 3, 4])
-        case .tenMinutes: return LinearTimeAxis(seconds: Self.tenMinutesSeconds, tickMinutes: [2, 4, 6, 8])
+        case .fiveMinutes: return LinearTimeAxis(seconds: Self.fiveMinutesSeconds)
+        case .tenMinutes: return LinearTimeAxis(seconds: Self.tenMinutesSeconds)
         case .squeezed: return SqueezedTimeAxis()
         }
     }

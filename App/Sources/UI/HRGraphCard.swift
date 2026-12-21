@@ -74,7 +74,7 @@ struct HRGraphCard: View {
     }
 }
 
-/// The heart rate line on a 0...1 x axis (left edge to now), with the range's uneven ticks.
+/// The heart rate line on a 0...1 x axis (left edge to now): left label, one time mark, "now"; bpm low and high.
 private struct LiveHRChart: View {
     @Environment(\.theme) private var theme
     let plot: LivePlot
@@ -108,9 +108,13 @@ private struct LiveHRChart: View {
             }
         }
         .chartYAxis {
-            AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { _ in
+            AxisMarks(position: .trailing, values: plot.yLabels) { value in
                 AxisGridLine().foregroundStyle(theme.surface2)
-                AxisValueLabel().foregroundStyle(theme.inkMuted)
+                AxisValueLabel {
+                    Text(value.as(Double.self).map { String(Int($0)) } ?? "")
+                        .textStyle(ThemeType.micro)
+                        .foregroundStyle(theme.inkMuted)
+                }
             }
         }
     }
@@ -125,7 +129,7 @@ private struct LiveHRChart: View {
     private func anchor(_ x: Double?) -> UnitPoint {
         guard let x else { return .top }
         if x <= 0 { return .topLeading }
-        if x >= 1 { return .topTrailing }
+        if x >= 1 { return .top }   // "now" centred under the newest point
         return .top
     }
 }

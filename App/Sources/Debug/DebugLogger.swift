@@ -80,13 +80,35 @@ final class DebugLogger: @unchecked Sendable {
         queue.async { self.writeLocked(channel, LiveState.redactPii(text), now: now) }
     }
 
-    func mark() {
+    /// One Mark: its number in this session and the moment it was tapped, so a later note can link to it.
+    struct MarkStamp: Equatable { let number: Int; let at: Date }
+
+    /// Writes `MARK #N` now and returns N with the tap time (sync, so the note sheet can show it at once).
+    @discardableResult
+    func mark() -> MarkStamp {
         let now = clock()
-        queue.async { self.markCount += 1; self.writeLocked(.user, "MARK #\(self.markCount)", now: now) }
+        return queue.sync {
+            markCount += 1
+            writeLocked(.user, "MARK #\(markCount)", now: now)
+            return MarkStamp(number: markCount, at: now.wall)
+        }
+    }
+
+    /// The newest `count` lines of this session, shortened for a glance (see `LogLine.glance`), oldest first.
+    func glanceLines(_ count: Int) -> [String] {
+        queue.sync { recent.suffix(count).map { LogLine.glance($0.1) } }
+    }
+
+    /// The note typed after a Mark: `NOTE #N (+15 s): text`, same N as the mark (see `MarkNote`).
+    func note(_ text: String, for mark: MarkStamp) {
+        guard let line = MarkNote.line(number: mark.number, markedAt: mark.at, now: clock().wall, text: text) else {
+            return
+        }
+        record(.user, line)
     }
 
     func note(_ text: String) {
-        let t = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
+        let t = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(MarkNote.maxChars))
         guard !t.isEmpty else { return }
         record(.user, "NOTE " + t)
     }

@@ -28,6 +28,7 @@ included:
   - App/Sources/BLE/RadioOffLink.swift
   - App/Sources/App/BatteryAlerts.swift
   - App/Sources/BLE/StreamDiagnostics.swift
+  - App/Sources/BLE/PausedReconnectPolicy.swift
   - App/Sources/Data/NightMetrics.swift
   - App/Sources/Data/Repository.swift
   - App/Sources/Data/LiveMetrics.swift
@@ -35,6 +36,7 @@ included:
   - App/Sources/Data/StepTotals.swift
   - App/Sources/Data/SqueezeAxis.swift
   - App/Sources/Data/WorkoutDynamicAxis.swift
+  - App/Sources/Data/DriftingMark.swift
   - App/Sources/Data/LivePlot.swift
   - App/Sources/App/GlanceLogic.swift
   - App/Sources/App/WorkoutDetail.swift
@@ -62,6 +64,8 @@ included:
   - App/Sources/App/AppModel+Alarms.swift
   - App/Sources/App/AlarmListLogic.swift
   - App/Sources/App/Reminders.swift
+  - App/Sources/App/LiveHrMode.swift
+  - AppTests/LiveHrModeTests.swift
   - AppTests/AlarmBookTests.swift
   - AppTests/AlarmRefreshTests.swift
   - AppTests/AlarmListWriteTests.swift
@@ -80,6 +84,7 @@ included:
   - AppTests/GlanceLogicTests.swift
   - AppTests/SqueezeAxisTests.swift
   - AppTests/WorkoutDynamicAxisTests.swift
+  - AppTests/DriftingMarkTests.swift
   - AppTests/RestCueScheduleTests.swift
   - AppTests/WorkoutTickThrottleTests.swift
   - AppTests/LiveActivityIntentTests.swift
@@ -96,6 +101,7 @@ included:
   - AppTests/WorkoutRealtimeTests.swift
   - AppTests/WorkoutRecorderTests.swift
   - AppTests/DoubleTapTestTests.swift
+  - AppTests/FloatingMarkSettingsTests.swift
   - AppTests/LiveActivityUpdatePolicyTests.swift
   - Packages/WhoopProtocol/Sources/WhoopProtocol/AlarmPlanner.swift
   - Packages/WhoopProtocol/Tests/WhoopProtocolTests/AlarmPlannerTests.swift
