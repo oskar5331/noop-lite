@@ -1,12 +1,17 @@
 # Install the CI build on an iPhone (no Mac needed)
 
-Every push to GitHub builds the app and uploads an **unsigned** `.ipa`. SideStore (or AltStore) signs
+CI builds an **unsigned** `.ipa` on every merge to `main`, or when someone starts it by hand. SideStore (or AltStore) signs
 it with your own Apple ID on the phone. A free Apple ID works; the app then needs a refresh every 7 days
 (SideStore does that in the background, your data stays).
 
 ## 1. Download the build
-1. Open https://github.com/oskar5331/noop-lite/actions and pick the latest green run of the branch you
-   want to test (e.g. `app-layer`).
+For a test build of another branch (e.g. `app-layer`): open
+https://github.com/oskar5331/noop-lite/actions/workflows/ci.yml, press **Run workflow**, pick the
+branch, and wait for the run (tests first, then the build). Agents can start it the same way through
+the API (`POST .../actions/workflows/ci.yml/dispatches` with `ref`).
+
+1. Open https://github.com/oskar5331/noop-lite/actions and pick the latest green run that has the
+   **iOS unsigned .ipa** job (a `main` push or a manual run).
 2. At the bottom, under **Artifacts**, download `NoopLite-unsigned-ipa`. GitHub hands you a `.zip`;
    it contains `NoopLite-unsigned.ipa`. Artifacts are kept 14 days.
 3. Get the `.ipa` onto the iPhone: unzip it (Files app can, or unzip on a computer and AirDrop it).

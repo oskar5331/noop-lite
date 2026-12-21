@@ -1,12 +1,17 @@
 name: CI
 
+# Tests and checks run on every pull request and on pushes to main/app-layer (feature branches get
+# them through their PR, so nothing runs twice). The unsigned .ipa is only built on a push to main
+# (i.e. a merge) or a manual run: Actions -> CI -> Run workflow -> pick any branch.
 on:
   push:
+    branches: [main, app-layer]
   pull_request:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # event_name keeps a manual build from cancelling (or being cancelled by) a push run on the same branch.
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -38,8 +43,8 @@ jobs:
       - name: swiftlint lint (errors fail, warnings are advisory)
         run: LINUX_SOURCEKIT_LIB_PATH=/usr/lib /tmp/swiftlint/swiftlint lint --reporter github-actions-logging
 
-  ios:
-    name: iOS build, tests, unsigned .ipa
+  ios-tests:
+    name: iOS unit tests (Simulator)
     # Intel image: GitHub reports capacity constraints on the arm64 macOS pool (jobs were never acquired).
     runs-on: macos-15-intel
     timeout-minutes: 90
@@ -75,6 +80,28 @@ jobs:
           echo "---- failing assertions and test cases (whole log) ----"
           grep -E ": error: |' failed \(" test.log | head -200 || true
           exit $rc
+
+  ios-build:
+    name: iOS unsigned .ipa
+    # Only on a merge to main or a manual run; never on pull requests or app-layer pushes.
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    needs: [packages, lint, ios-tests]
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install XcodeGen (release binary)
+        run: |
+          curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen
+          echo "/tmp/xcodegen/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Select the newest Xcode 26 (AlarmKit needs the iOS 26 SDK)
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
+          if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
+          xcodebuild -version
+      - name: Generate Xcode project
+        run: xcodegen generate
       - name: Build for device (unsigned)
         run: |
           set -o pipefail
