@@ -136,7 +136,7 @@ final class GlanceLogicTests: XCTestCase {
                  SleepStateSample(ts: 90, state: 2), SleepStateSample(ts: 95, state: 3)]
         let n = NightMetrics.summarize(day: "d", window: (0, 200), hr: [], rr: [], sleep: s)
         XCTAssertEqual(n.sleepStart, 20)
-        XCTAssertEqual(n.sleepEnd, 91)
+        XCTAssertEqual(n.sleepEnd, 95, "the last asleep sample lasts until UP (issue #31)")
         let none = NightMetrics.summarize(day: "d", window: (0, 200), hr: [], rr: [], sleep: [])
         XCTAssertNil(none.sleepStart)
         XCTAssertNil(none.sleepEnd)
