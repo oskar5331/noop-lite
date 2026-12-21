@@ -147,4 +147,5 @@ an error. Run locally on a Mac with `swiftlint lint`, or on Linux:
 ## Reference
 - Protocol docs: [docs/protocol/](docs/protocol/) (start with PROTOCOL.md, PROTOCOL_WHOOP5.md,
   PROTOCOL_ALARMS.md).
-- Plan and MVP list: [docs/PLAN.md](docs/PLAN.md).
+- Plan and MVP list: [docs/PLAN.md](docs/PLAN.md). Planned work beyond the MVP:
+  [docs/ROADMAP.md](docs/ROADMAP.md) (a list, not build approval).
