@@ -177,4 +177,10 @@ final class GlanceLogicTests: XCTestCase {
         XCTAssertEqual(GlanceText.packPercent(48.6), "49%")
         XCTAssertNil(GlanceText.packPercent(nil))
     }
+
+    func testNotificationsOffWarningOnlyWhenASwitchWouldBeSilenced() {
+        XCTAssertTrue(GlanceText.showsNotificationsOff(blocked: true, anySwitchOn: true))
+        XCTAssertFalse(GlanceText.showsNotificationsOff(blocked: true, anySwitchOn: false))
+        XCTAssertFalse(GlanceText.showsNotificationsOff(blocked: false, anySwitchOn: true))
+    }
 }

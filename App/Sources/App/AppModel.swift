@@ -130,6 +130,10 @@ final class AppModel: ObservableObject {
             if lowBatteryAlertOn { strapOffReminder.requestAuthorization() }
         }
     }
+    /// Notifications are off for the app in iOS Settings; refreshed at launch, on each return to the
+    /// foreground (the user may have come back from iOS Settings; the permission alert also passes through
+    /// inactive and back to active, so its answer lands here too).
+    @Published private(set) var notificationsBlocked = false
     @Published var strapOffDelayMinutes: Int {
         didSet {
             UserDefaults.standard.set(strapOffDelayMinutes, forKey: Self.strapOffDelayKey)
@@ -239,6 +243,7 @@ final class AppModel: ObservableObject {
         }.store(in: &cancellables)
         // On by default, so ask once at launch (iOS shows the prompt only the first time).
         if strapOffReminderOn || chargedAlertOn || lowBatteryAlertOn { strapOffReminder.requestAuthorization() }
+        refreshNotificationPermission()
         // A background launch (Bluetooth restore, refresh) never runs exitLiveMode, so apply the pause now.
         applyStandardHRPause(workoutRecording: false)
 
@@ -383,6 +388,12 @@ final class AppModel: ObservableObject {
         workoutClock = nil
     }
 
+    func refreshNotificationPermission() {
+        SystemReminderCenter(log: { _ in }).notificationsBlocked { blocked in
+            Task { @MainActor [weak self] in self?.notificationsBlocked = blocked }
+        }
+    }
+
     /// The app came to the foreground: ask for the full live stream, plus motion if enabled.
     func enterLiveMode() {
         appActive = true
@@ -392,6 +403,7 @@ final class AppModel: ObservableObject {
         ble.startRealtime()
         if liveMotion { ble.startLiveMotion() }
         refreshAlarms(reason: "app foreground")
+        refreshNotificationPermission()
         if LiveActivityIntent.onForeground(workoutId: workout.active?.workoutId) == .ensureRunning,
            let state = workout.active {
             workoutLiveActivity.ensureRunning(activity: state.activity, startedAt: state.startedAt, bpm: workout.currentBpm)
