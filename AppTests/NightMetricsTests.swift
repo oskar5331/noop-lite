@@ -74,6 +74,21 @@ final class NightMetricsTests: XCTestCase {
         XCTAssertEqual(NightMetrics.sleepSpan(s)?.end, 4000 + 3 * gap)
     }
 
+    /// The night ends at the final asleep sample: still after it (back in bed after a short UP, awake) is
+    /// not sleep.
+    func testStillAfterTheLastSleepIsNotCounted() {
+        let s = samples([(0, 2), (3600, 3), (3900, 1), (5400, 0)], end: 5400 + NightMetrics.shortWakeBridgeSeconds)
+        XCTAssertEqual(NightMetrics.sleepSeconds(s), 3600)
+        XCTAssertEqual(NightMetrics.sleepSpan(s)?.end, 3600)
+    }
+
+    /// Hours with no samples (strap off) add nothing, even inside a block.
+    func testDataHoleAddsNoTime() {
+        let s = [SleepStateSample(ts: 0, state: 2), SleepStateSample(ts: 60, state: 2),
+                 SleepStateSample(ts: 7_260, state: 2), SleepStateSample(ts: 7_320, state: 0)]
+        XCTAssertEqual(NightMetrics.sleepSeconds(s), 60 + NightMetrics.maxSleepSampleGapSeconds + 60)
+    }
+
     /// Still without SLEEP is not a night (the strap never decided the wearer slept).
     func testStillWithoutSleepCountsZero() {
         XCTAssertEqual(NightMetrics.sleepSeconds(samples([(0, 1), (3600, 0)], end: 4000)), 0)

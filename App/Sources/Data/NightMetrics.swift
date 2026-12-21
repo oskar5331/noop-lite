@@ -68,6 +68,10 @@ public enum NightMetrics {
         var end: Int
         var seconds: Int
         var hasAsleep: Bool
+        /// End of the last asleep sample and the block's seconds up to it: the night ends at the final
+        /// SLEEP, so still time after it (lying awake after a short UP) is not counted.
+        var asleepEnd: Int = 0
+        var secondsAtAsleepEnd: Int = 0
     }
 
     /// Rest blocks in time order. Each sample lasts until the next one, capped at `maxSleepSampleGapSeconds`
@@ -85,7 +89,11 @@ public enum NightMetrics {
                 var b = open ?? RestBlock(start: s[i].ts, end: s[i].ts, seconds: 0, hasAsleep: false)
                 b.seconds += pendingWakeSeconds + dur   // a short wake gap inside the night counts
                 b.end = s[i].ts + dur
-                b.hasAsleep = b.hasAsleep || s[i].state == asleepState
+                if s[i].state == asleepState {
+                    b.hasAsleep = true
+                    b.asleepEnd = b.end
+                    b.secondsAtAsleepEnd = b.seconds
+                }
                 open = b
                 pendingWakeSeconds = 0
             } else if let b = open {
@@ -101,16 +109,21 @@ public enum NightMetrics {
         return blocks
     }
 
-    /// The night's blocks: from the first block that reaches SLEEP to the last one that does. Still-only
-    /// blocks before or after are lying awake, not the night; ones in between are part of it.
-    static func nightBlocks(_ samples: [SleepStateSample]) -> ArraySlice<RestBlock> {
+    /// The night's blocks: from the first block that reaches SLEEP to the last one that does, the last
+    /// trimmed at its final asleep sample. Still-only blocks before or after are lying awake, not the
+    /// night; ones in between are part of it.
+    static func nightBlocks(_ samples: [SleepStateSample]) -> [RestBlock] {
         let blocks = restBlocks(samples)
         guard let first = blocks.firstIndex(where: \.hasAsleep),
               let last = blocks.lastIndex(where: \.hasAsleep) else { return [] }
-        return blocks[first...last]
+        var night = Array(blocks[first...last])
+        night[night.count - 1].end = blocks[last].asleepEnd
+        night[night.count - 1].seconds = blocks[last].secondsAtAsleepEnd
+        return night
     }
 
-    /// Seconds asleep: still and asleep time in the night blocks plus the short wake gaps inside them.
+    /// Seconds asleep: still and asleep time in the night blocks, up to the final asleep sample, plus the
+    /// short wake gaps inside them.
     /// 0 when the strap never reported SLEEP; nil when there are no samples at all.
     public static func sleepSeconds(_ samples: [SleepStateSample]) -> Int? {
         guard !samples.isEmpty else { return nil }
