@@ -15,8 +15,9 @@ let package = Package(
     targets: [
         .target(name: "CoreBluetooth"),
         .target(name: "CombineStub"),
+        .target(name: "UserNotifications"),
         .target(name: "AppCore", dependencies: [
-            "CoreBluetooth", "CombineStub",
+            "CoreBluetooth", "CombineStub", "UserNotifications",
             .product(name: "WhoopProtocol", package: "WhoopProtocol"),
             .product(name: "WhoopStore", package: "WhoopStore"),
             .product(name: "DebugLog", package: "DebugLog"),

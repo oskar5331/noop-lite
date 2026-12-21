@@ -53,7 +53,10 @@ public final class LiveState: ObservableObject {
     /// radio-off / connect-fail / disconnect). Twin of the Android LiveState.streamingLiveHR.
     @Published public var streamingLiveHR: Bool = false
     @Published public var heartRate: Int? = nil {
-        didSet { if let bpm = heartRate, bpm != oldValue { noteHeartRateForChart(bpm) } }
+        didSet {
+            if let bpm = heartRate, bpm != oldValue { noteHeartRateForChart(bpm) }
+            if heartRate == nil, oldValue != nil { noteSessionGap() }  // noop-lite: Squeezed range
+        }
     }
     /// Whether the heavy R10/R11 realtime burst is currently armed (the "live feed"). Tracks the
     /// realtime INTENT (startRealtime/stopRealtime), NOT `heartRate` — the lightweight 0x2A37 profile
@@ -80,8 +83,13 @@ public final class LiveState: ObservableObject {
     @Published public private(set) var motionIntensity: Double? = nil
     @Published public private(set) var motionRecent: [Double] = []
     private var motionArrivals: [Date] = []
-    /// Recent live heart rate for the Live chart: one point per change, last 5 minutes.
+    /// Recent live heart rate for the Live chart: one point per change, last `hrRecentWindow` seconds
+    /// (the Live screen's longest range, 10 minutes).
     @Published public private(set) var hrRecent: [LiveMetrics.HRPoint] = []
+    public static let hrRecentWindow: TimeInterval = 600
+    /// noop-lite: this launch's heart rate at 1 Hz (capped at `SessionHR.capSeconds`) for the Live
+    /// graph's ranges, the Squeezed range needing the whole session. Memory only, empty at launch.
+    @Published private(set) var hrSession: [SessionHR.Sample] = []
     /// Settings line for the last Broadcast HR write (nil until one ran this launch).
     @Published public var broadcastHrStatus: String? = nil
 
@@ -105,7 +113,14 @@ public final class LiveState: ObservableObject {
 
     /// Append the live heart rate to the chart buffer (called whenever `heartRate` gets a new value).
     func noteHeartRateForChart(_ bpm: Int, now: Date = Date()) {
-        hrRecent = LiveMetrics.appending(LiveMetrics.HRPoint(at: now, bpm: bpm), to: hrRecent, window: 300)
+        hrRecent = LiveMetrics.appending(LiveMetrics.HRPoint(at: now, bpm: bpm), to: hrRecent, window: Self.hrRecentWindow)
+        hrSession = SessionHR.appending(SessionHR.Sample(at: now, bpm: bpm), to: hrSession)
+    }
+
+    /// Readings stopped: mark the gap so the Live graph doesn't draw across it.
+    func noteSessionGap(now: Date = Date()) {
+        guard hrSession.last?.bpm != nil else { return }
+        hrSession = SessionHR.appending(SessionHR.Sample(at: now, bpm: nil), to: hrSession)
     }
     /// The WHOOP strap's last reported charge. NOT the active device's.
     ///
@@ -294,7 +309,13 @@ public final class LiveState: ObservableObject {
 
     /// Stamp the last-frame instant (#987). One plain Int write per routed frame; called by FrameRouter
     /// after the CRC guard so bad bytes never count as liveness.
-    public func noteFrameRouted(now: Int = Int(Date().timeIntervalSince1970)) { lastFrameAtUnix = now }
+    public func noteFrameRouted(now: Int = Int(Date().timeIntervalSince1970)) {
+        lastFrameAtUnix = now
+        onFrameRouted?()
+    }
+
+    /// noop-lite: called per routed frame (unpublished, so no render churn) to clock a running workout.
+    public var onFrameRouted: (() -> Void)?
 
 
 
@@ -418,13 +439,17 @@ public final class LiveState: ObservableObject {
     public var connectionStatusIsIdle: Bool { (!connected && bonded) || (connected && !encryptedBond) }
 
     /// Fired (live only) when the strap reports a DOUBLE_TAP gesture. Wired by AppModel to the
-    /// user's chosen action. Debounced in AppModel.
-    public var onDoubleTap: (() -> Void)?
+    /// user's chosen action. Debounced in AppModel. The argument is the strap's own event timestamp
+    /// (unix s) when the frame carried one, so the Strap test and workout marks can time the gesture.
+    public var onDoubleTap: ((Int?) -> Void)?
     /// Fired (live only) when wrist-wear changes (true = put on, false = taken off).
     public var onWristChange: ((Bool) -> Void)?
     /// Fired (live only) when the strap reports it executed its firmware alarm
     /// (STRAP_DRIVEN_ALARM_EXECUTED). Wired by AppModel to re-arm the next day's alarm.
     public var onSmartAlarmFired: (() -> Void)?
+    /// Fired when a strap console line says an alarm slot triggered (also on lines replayed by a sync, so it
+    /// covers alarms that rang while the phone was away). Wired by AppModel to refill the strap's slots.
+    public var onStrapAlarmTriggered: ((UInt8) -> Void)?
 
     /// True when the stuck-strap watchdog finds the strap has newer records than us but our frontier
     /// won't advance (likely needs a manual reboot; ~never after high-freq-sync removal). Banner-only.

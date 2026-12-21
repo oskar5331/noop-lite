@@ -5,12 +5,11 @@ import WhoopProtocol
 import WhoopStore
 
 /// App-wide model: owns the live state, the BLE engine and the read-side repository, and holds the
-/// handful of user settings the MVP has (strap model, silent alarm).
+/// handful of user settings the MVP has (strap model, alarm list).
 ///
 /// noop-lite replacement for upstream's 2.7k-line `AppModel`. Kept from upstream: `logTimeFormatter` /
-/// `stamped` (the strap-log line format), `scan`/`disconnect`, the alarm apply / re-arm wiring
-/// (`applySmartAlarm`, `nextSmartAlarmDate`, the `connectSettled` + `disarmPending` re-apply and the daily
-/// re-arm timer, #34/#730). Everything else (scoring, coach, imports, HealthKit, notifications, workouts,
+/// `stamped` (the strap-log line format), `scan`/`disconnect`, `nextSmartAlarmDate` and the `connectSettled` +
+/// `disarmPending` re-apply (#34/#730; the alarm list itself is in `AppModel+Alarms.swift`). Everything else (scoring, coach, imports, HealthKit, notifications, workouts,
 /// source coordinator) is gone.
 @MainActor
 final class AppModel: ObservableObject {
@@ -25,47 +24,92 @@ final class AppModel: ObservableObject {
     }
 
     static let selectedModelKey = "selectedWhoopModel"   // the key `WhoopModel.persisted` reads
-    static let alarmEnabledKey = "noopLite.alarmEnabled"
-    static let alarmMinutesKey = "noopLite.alarmMinutes"
     static let experimentsEnabledKey = "noopLite.experimentsEnabled"
     static let slotTestActiveUntilKey = "noopLite.slotTestActiveUntil"
+    /// The old "Live HR in background" switch; no longer read (see `LiveHrMode.defaultsKey`).
     static let continuousSyncKey = "noopLite.continuousSync"
     static let liveMotionKey = "noopLite.liveMotion"
     static let broadcastHrKey = "noopLite.broadcastHr"
+    static let alarmWeekdaysKey = AlarmBook.legacyWeekdaysKey
+    static let ringTrackerKey = "noopLite.ringTracker"
+    static let stepGoalKey = "noopLite.stepGoal"
+    static let defaultStepGoal = 10_000
+
+    /// The running model, for App Intents (Shortcuts) that run in this process without a scene reference.
+    /// Upstream `AppModel.shared` (#42). Weak: the app's `@StateObject` owns it.
+    static weak var shared: AppModel?
+    /// When this model (so, near enough, this process) was created; the test card logs its age.
+    let createdAt = Date()
+    /// True once the app has been on screen in this process (test card launch diagnosis).
+    private(set) var everForeground = false
 
     let live: LiveState
     let ble: BLEManager
     let repo: Repository
+    /// Workout recording (Phase 1) and the Strap test's double-tap delay test.
+    let workout: WorkoutRecorder
+    /// Lock Screen / Dynamic Island banner while a workout records.
+    let workoutLiveActivity: WorkoutLiveActivityController
+    let doubleTapTest: DoubleTapTest
+    /// Debug log › Options › Floating Mark button (off by default).
+    let floatingMark: FloatingMarkSettings
+    /// BGAppRefreshTask + background-task assertions around background offloads, and their log.
+    let backgroundSync: BackgroundSync
+    /// Battery: lines at every sync and the Debug log battery test.
+    let battery: BatteryMonitor
+    private let doubleTapNotifier: DoubleTapNotifier
 
     /// The strap family the user pairs. noop-lite targets WHOOP 5.0, so that is the default.
     @Published var selectedModel: WhoopModel {
         didSet { UserDefaults.standard.set(selectedModel.rawValue, forKey: Self.selectedModelKey) }
     }
-    @Published var alarmEnabled: Bool {
-        didSet { UserDefaults.standard.set(alarmEnabled, forKey: Self.alarmEnabledKey) }
+    /// The alarm list; every change is saved and then loaded into the strap by `refreshAlarms`.
+    @Published var alarms: [StrapAlarm] {
+        didSet { alarmBook.saveAlarms(alarms) }
     }
-    /// Wake time as minutes after local midnight.
-    @Published var alarmMinutes: Int {
-        didSet { UserDefaults.standard.set(alarmMinutes, forKey: Self.alarmMinutesKey) }
+    /// What the strap holds: recorded when the writes are sent while connected (nothing reads the strap back, so
+    /// they are not acknowledged). Written only by `AppModel+Alarms` and the probes.
+    @Published var loadedAlarms: LoadedAlarms? {
+        didSet { alarmBook.saveLoaded(loadedAlarms) }
+    }
+    /// The strap alarm that is ringing now (event 57 arrived live); cleared by `stopRinging()`, or by
+    /// `AlarmAftermath.ringing` once its ring window (`AlarmAftermath.ringingWindowSeconds`) is over.
+    @Published var ringing: AlarmOccurrence?
+    /// A connect asked for a full rewrite that the ring guard or a dropped link held back; kept until a write
+    /// goes out, so the re-apply isn't lost when the retry finds the plan unchanged.
+    var alarmRewritePending = false
+    /// What the ring around the heart rate on Now shows.
+    @Published var ringTracker: RingTracker {
+        didSet { UserDefaults.standard.set(ringTracker.rawValue, forKey: Self.ringTrackerKey) }
+    }
+    /// Daily step goal for the Steps ring.
+    @Published var stepGoal: Int {
+        didSet { UserDefaults.standard.set(stepGoal, forKey: Self.stepGoalKey) }
     }
     /// Settings → Experiments. Off by default; shows the Strap test screen (see StrapProbe.swift).
     @Published var experimentsEnabled: Bool {
         didSet { UserDefaults.standard.set(experimentsEnabled, forKey: Self.experimentsEnabledKey) }
     }
-    /// While in the future, an Alarm slots test owns the strap's alarm slots: `applySmartAlarm` must not
+    /// While in the future, an Alarm slots test owns the strap's alarm slots: `refreshAlarms` must not
     /// disable or re-arm (it would wipe the test slots). Persisted so a relaunch honours it too.
     @Published var slotTestActiveUntil: Date? = UserDefaults.standard.object(forKey: AppModel.slotTestActiveUntilKey) as? Date {
         didSet { UserDefaults.standard.set(slotTestActiveUntil, forKey: Self.slotTestActiveUntilKey) }
     }
-    /// Fires at the slot test's end time to put the daily alarm back if the user never taps End test.
+    /// Fires at the slot test's end time to put the alarm list back if the user never taps Restore.
     var slotTestEndTimer: Timer?
-    /// Continuous sync (the baseline): live heart rate + beat-to-beat stay on in the background too, so
-    /// every beat is banked, and history is pulled every 5 minutes. On by default.
-    @Published var continuousSync: Bool {
+    /// Settings → Live heart rate (`LiveHrMode`). Always holds live heart rate + beat-to-beat on in the
+    /// background too, so every beat is banked. Auto releases the stream when the app leaves the
+    /// foreground (`exitLiveMode`) and `enterLiveMode` re-arms it on return; history still syncs on strap
+    /// events, reconnects and background refresh. Auto also pauses the standard 0x2A37 heart rate in the
+    /// background (`StandardHRPause`), so the app can sleep. Auto by default.
+    @Published var liveHrMode: LiveHrMode {
         didSet {
-            UserDefaults.standard.set(continuousSync, forKey: Self.continuousSyncKey)
-            ble.setKeepRealtimeForData(continuousSync)
-            debugLogger?.record(.state, "continuous sync \(continuousSync ? "on" : "off")")
+            guard liveHrMode != oldValue else { return }   // re-tapping the selected segment
+            UserDefaults.standard.set(liveHrMode.rawValue, forKey: LiveHrMode.defaultsKey)
+            ble.setKeepRealtimeForData(liveHrMode.keepsLiveInBackground)
+            applyStandardHRPause(workoutRecording: workout.active != nil)
+            debugLogger?.record(.state, "live heart rate \(liveHrMode.rawValue)")
+            battery.liveHrChanged(liveHr: liveHrWanted(workoutRecording: workout.active != nil))
         }
     }
     /// Live mode extra: the strap's 100 Hz motion sensor streams while the app is open. On by default.
@@ -85,11 +129,19 @@ final class AppModel: ObservableObject {
     }
     /// True while the app is in the foreground (Live mode).
     private(set) var appActive = false
+    /// Paces the workout's clock tick, which strap frames and a foreground timer both drive.
+    private var workoutTickThrottle = WorkoutTickThrottle()
+    private var workoutClock: Timer?
     /// Double-taps the strap reported live since launch (Strap test screen readout).
     @Published var doubleTapCount = 0
 
-    private var cancellables = Set<AnyCancellable>()
-    private var alarmRearmTimer: Timer?
+    var cancellables = Set<AnyCancellable>()
+    let alarmBook: AlarmBook
+    let reminders: Reminders
+    let alarmMirror: AlarmMirror
+    /// One timer for the next time the alarms need a look (guard window end or just after a held alarm fires).
+    var alarmWakeTimer: Timer?
+    var alarmObservers: [NSObjectProtocol] = []
 
     init() {
         let d = UserDefaults.standard
@@ -97,19 +149,47 @@ final class AppModel: ObservableObject {
             d.set(WhoopModel.whoop5mg.rawValue, forKey: Self.selectedModelKey)
         }
         selectedModel = d.string(forKey: Self.selectedModelKey).flatMap(WhoopModel.init(rawValue:)) ?? .whoop5mg
-        alarmEnabled = d.bool(forKey: Self.alarmEnabledKey)
-        alarmMinutes = d.object(forKey: Self.alarmMinutesKey) as? Int ?? 7 * 60
+        ringTracker = Self.loadRingTracker(d)
+        stepGoal = Self.loadStepGoal(d)
         experimentsEnabled = d.bool(forKey: Self.experimentsEnabledKey)
-        continuousSync = d.object(forKey: Self.continuousSyncKey) as? Bool ?? true
+        liveHrMode = LiveHrMode.load(d)
         liveMotion = d.object(forKey: Self.liveMotionKey) as? Bool ?? true
         broadcastHr = d.bool(forKey: Self.broadcastHrKey)
 
         let live = LiveState()
         self.live = live
-        self.ble = BLEManager(state: live, deviceId: "my-whoop")
+        let alarmLog: (String) -> Void = { live.append(log: Self.stamped($0)) }
+        let book = AlarmBook(defaults: d, log: alarmLog)
+        self.alarmBook = book
+        alarms = book.loadAlarms()
+        loadedAlarms = book.loadLoaded()
+        reminders = Reminders(center: SystemReminderCenter(log: alarmLog), defaults: d, log: alarmLog)
+        alarmMirror = AlarmMirror(defaults: d, log: alarmLog)
+        let ble = BLEManager(state: live, deviceId: "my-whoop")
+        self.ble = ble
         self.repo = Repository(deviceId: "my-whoop")
-        // Continuous sync is the baseline: hold the live stream open from launch (didSet doesn't run in init).
-        ble.setKeepRealtimeForData(continuousSync)
+        let log: (String) -> Void = { live.append(log: Self.stamped($0)) }   // also lands in the debug log
+        self.workout = WorkoutRecorder(
+            store: nil, defaults: d, deviceId: { ble.deviceId },
+            appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+            setRealtime: { ble.setWorkoutWantsRealtime($0) }, buzz: { ble.buzzStrap(loops: $0, source: "Workout") },
+            shortBuzz: { ble.playCustomHaptic(MaverickHaptics.shortBuzzSteps, source: "Workout") },
+            requestSync: { ble.syncNow() }, log: log)
+        self.workoutLiveActivity = WorkoutLiveActivityController(log: log)
+        self.doubleTapTest = DoubleTapTest(defaults: d)
+        self.floatingMark = FloatingMarkSettings(defaults: d)
+        self.doubleTapNotifier = DoubleTapNotifier(log: log)
+        let battery = BatteryMonitor(defaults: d, live: live, log: log)
+        self.battery = battery
+        self.backgroundSync = BackgroundSync(ble: ble, live: live) { LiveHrMode.load(d).keepsLiveInBackground }
+        backgroundSync.onSyncEnded = { [weak self] in
+            guard let self else { return }
+            self.battery.syncEnded(liveHr: self.liveHrWanted(workoutRecording: self.workout.active != nil), mode: self.liveHrMode)
+        }
+        // Always holds the live stream open from launch (didSet doesn't run in init).
+        ble.setKeepRealtimeForData(liveHrMode.keepsLiveInBackground)
+        // A background launch (Bluetooth restore, refresh) never runs exitLiveMode, so apply the pause now.
+        applyStandardHRPause(workoutRecording: false)
 
         // One store per process: BLEManager opens it (on Bluetooth poweredOn); the read side follows.
         ble.$openStore.compactMap { $0 }.sink { [weak self] store in
@@ -117,7 +197,41 @@ final class AppModel: ObservableObject {
             self.repo.attach(store: store)
             self.repo.deviceId = self.ble.deviceId
             Task { await self.repo.refresh() }
+            self.workout.attach(store: store)
+            Task {   // a workout the app was killed in
+                await self.workout.resume(now: Date())
+                if self.workout.active == nil { self.workoutLiveActivity.endLeftovers() }
+            }
         }.store(in: &cancellables)
+        // Live HR drives the workout's max / rest timer; BLE notifications wake the app, so this also runs locked.
+        live.$heartRate.sink { [weak self] bpm in self?.workout.tick(now: Date(), bpm: bpm) }.store(in: &cancellables)
+        // Live Activity follows the recorder; iOS starts it only in the foreground (`enterLiveMode`).
+        // Marks and rest timers re-publish `active`; the reducer turns an unchanged workout id into `.none`.
+        // The sink reads the value it is handed, never `workout.active`: `$active` fires in willSet, so that
+        // property still holds the previous workout (the activity started at End and ended at Start).
+        workout.$active.dropFirst().sink { [weak self] state in
+            guard let self else { return }
+            switch LiveActivityIntent.onWorkoutChange(previousId: self.liveActivityWorkoutId, newId: state?.workoutId) {
+            case .end: self.workoutLiveActivity.end()
+            case .start:
+                guard let state else { return }
+                self.workoutLiveActivity.start(activity: state.activity, startedAt: state.startedAt, bpm: self.workout.currentBpm)
+            case .none, .ensureRunning: break
+            }
+            self.liveActivityWorkoutId = state?.workoutId
+            // The value handed in, not `workout.active` (willSet): the clock runs only while recording in the foreground.
+            if state == nil { self.stopWorkoutClock() } else if self.appActive, self.workoutClock == nil { self.startWorkoutClock() }
+            self.applyStandardHRPause(workoutRecording: state != nil)
+            self.battery.liveHrChanged(liveHr: self.liveHrWanted(workoutRecording: state != nil))
+        }.store(in: &cancellables)
+        // Frames arrive while locked too, so the rest cues stay on time between HR samples.
+        live.onFrameRouted = { [weak self] in self?.clockTick() }
+        // Rest of a recorded workout: re-count its HR once the sync requested at End completes.
+        live.$lastSyncedAt.dropFirst().removeDuplicates().sink { [weak self] _ in
+            guard let self else { return }
+            Task { await self.workout.historySyncCompleted(now: Date()) }
+        }.store(in: &cancellables)
+        workout.$currentBpm.sink { [weak self] bpm in self?.workoutLiveActivity.update(bpm: bpm) }.store(in: &cancellables)
         // #1303: the strap can re-key onto its serial identity; the read side follows it.
         ble.onSerialIdentityAdopted = { [weak self] serialId in
             guard let self else { return }
@@ -132,26 +246,61 @@ final class AppModel: ObservableObject {
                 await self.repo.refresh()
             }
         }.store(in: &cancellables)
-        // Upstream #34 / #730: (re)apply the alarm once a connect has SETTLED (cmd-notify confirmed), never
-        // mid-handshake; also re-send a dropped disarm. dropFirst skips the launch value.
-        live.$connectSettled.dropFirst().sink { [weak self] _ in
-            guard let self, self.alarmEnabled || self.ble.disarmPending else { return }
-            self.applySmartAlarm()
-        }.store(in: &cancellables)
-        // Re-arm the next day's alarm the moment the strap reports it fired.
-        live.onSmartAlarmFired = { [weak self] in
-            guard let self, self.alarmEnabled else { return }
-            self.applySmartAlarm()
-        }
+        installAlarmTriggers()
         // Live double-tap (FrameRouter dedups replays). Counted and logged so the Strap test screen can
-        // answer "does a 5.0 report double-tap at all?". No action is bound to it yet.
-        live.onDoubleTap = { [weak self] in
-            guard let self else { return }
-            self.doubleTapCount += 1
-            self.live.append(log: Self.stamped("Probe: DOUBLE_TAP received (#\(self.doubleTapCount) this run)"))
-        }
-        scheduleDailySmartAlarmRearm()
+        // answer "does a 5.0 report double-tap at all?"; then it marks an active workout and feeds the test.
+        live.onDoubleTap = { [weak self] strapTs in self?.handleDoubleTap(strapTs: strapTs) }
         startDebugLog()
+        AppModel.shared = self
+        TestCardController.drainPending(into: self)
+    }
+
+    /// Last workout id the Live Activity was told about (nil = none open).
+    private var liveActivityWorkoutId: Int64?
+
+    /// Feeds the recorder's clock (rest cues) without a heart rate; throttled, only while a workout records.
+    private func clockTick() {
+        guard workout.active != nil else { return }
+        let now = Date()
+        guard workoutTickThrottle.shouldRun(now: now) else { return }
+        workout.tick(now: now, bpm: nil)
+    }
+
+    private func handleDoubleTap(strapTs: Int?) {
+        let now = Date()
+        doubleTapCount += 1
+        // Event 57 is not reliable live on the 5.0, so a double-tap stops the phone backup of the alarm that is
+        // about to ring or just rang, whether or not `ringing` was set.
+        if let rung = AlarmFiredMatch.occurrence(in: loadedAlarms, now: now) { alarmMirror.cancel(for: rung) }
+        alarmMirror.cancelFired(now: now)
+        if ringing != nil { stopRinging() }
+        live.append(log: Self.stamped("Probe: DOUBLE_TAP received (#\(doubleTapCount) this run)"))
+        if workout.active != nil {
+            Task { await workout.mark(source: .strap, strapTs: strapTs, now: now) }
+        }
+        guard doubleTapTest.isOn else { return }
+        let number = doubleTapTest.record(strapTs: strapTs, receivedAt: now)
+        doubleTapNotifier.post(number: number) { [weak self] notifiedAt in
+            guard let self else { return }
+            self.doubleTapTest.noteNotified(number: number, at: notifiedAt)
+            if let line = self.doubleTapTest.tapLogLine(number: number) {
+                self.live.append(log: Self.stamped(line))
+            }
+            self.live.append(log: Self.stamped(self.doubleTapTest.summaryLogLine))
+        }
+    }
+
+    /// The switch turned on: ask for notification permission now, and log it.
+    func setDoubleTapTest(_ on: Bool) {
+        doubleTapTest.isOn = on
+        live.append(log: Self.stamped("Probe: Double-tap test \(on ? "on" : "off")"))
+        if on { doubleTapNotifier.requestAuthorization() }
+    }
+
+    /// The Reset button: forget this run's taps and say so in the strap log.
+    func resetDoubleTapTest() {
+        doubleTapTest.reset()
+        live.append(log: Self.stamped("Probe: Double-tap test reset"))
     }
 
     /// Debug log (Strap test → Debug): persistent per-launch files plus state lines on link changes.
@@ -171,20 +320,66 @@ final class AppModel: ObservableObject {
 
     // MARK: - Live mode (app in the foreground)
 
+    /// The 0.25 s clock behind the rest cues; invalidates first so it can never run twice.
+    private func startWorkoutClock() {
+        workoutClock?.invalidate()
+        workoutClock = Timer.scheduledTimer(withTimeInterval: WorkoutTickThrottle.timerIntervalSeconds, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.clockTick() }
+        }
+    }
+
+    private func stopWorkoutClock() {
+        workoutClock?.invalidate()
+        workoutClock = nil
+    }
+
     /// The app came to the foreground: ask for the full live stream, plus motion if enabled.
     func enterLiveMode() {
         appActive = true
+        everForeground = true
+        applyStandardHRPause(workoutRecording: workout.active != nil)
+        TestCardController.endExpired(model: self)
         ble.startRealtime()
         if liveMotion { ble.startLiveMotion() }
+        refreshAlarms(reason: "app foreground")
+        if LiveActivityIntent.onForeground(workoutId: workout.active?.workoutId) == .ensureRunning,
+           let state = workout.active {
+            workoutLiveActivity.ensureRunning(activity: state.activity, startedAt: state.startedAt, bpm: workout.currentBpm)
+        }
+        if workout.active != nil { startWorkoutClock() }
+        battery.liveHrChanged(liveHr: true)
         debugLogger?.record(.state, "live mode on (motion \(liveMotion ? "on" : "off"))")
     }
 
     /// The app left the foreground: drop the heavy streams. Continuous sync keeps HR + R-R flowing.
     func exitLiveMode() {
         appActive = false
+        stopWorkoutClock()
         ble.stopLiveMotion()
         ble.stopRealtime()
+        applyStandardHRPause(workoutRecording: workout.active != nil)
+        battery.liveHrChanged(liveHr: liveHrWanted(workoutRecording: workout.active != nil))
         debugLogger?.record(.state, "live mode off")
+    }
+
+    /// Live heart rate wanted right now (Battery log, battery test live hours); see `LiveHrMode`.
+    func liveHrWanted(workoutRecording: Bool) -> Bool {
+        liveHrMode.liveHrWanted(appActive: appActive, workoutRecording: workoutRecording)
+    }
+
+    /// Debug log › Battery test Start / End.
+    func startBatteryTest() {
+        battery.start(liveHr: liveHrWanted(workoutRecording: workout.active != nil), mode: liveHrMode)
+    }
+
+    func endBatteryTest() {
+        battery.end(liveHr: liveHrWanted(workoutRecording: workout.active != nil), mode: liveHrMode)
+    }
+
+    /// Takes `workoutRecording` from the caller because the workout sink runs in willSet (see above).
+    private func applyStandardHRPause(workoutRecording: Bool) {
+        ble.setStandardHRPaused(StandardHRPause.shouldPause(
+            appActive: appActive, liveHrInBackground: liveHrMode.keepsLiveInBackground, workoutRecording: workoutRecording))
     }
 
     // MARK: - Strap
@@ -205,24 +400,23 @@ final class AppModel: ObservableObject {
 
     func buzz() { ble.buzzStrapOnce() }
 
-    // MARK: - Silent alarm
+    /// Alarm → Test buzz: a single pulse over the same acked notify buzz the Strap test uses.
+    func testBuzz() { ble.buzzStrap(loops: 1) }
 
-    /// Arm (or disarm) the strap's firmware alarm from the current settings. Upstream `applySmartAlarm`
-    /// minus weekday sets, per-day overrides and the backup phone notification.
-    func applySmartAlarm() {
-        if AlarmSlotTestPlan.isActive(until: slotTestActiveUntil, now: Date()) {
-            live.append(log: Self.stamped("Alarm: daily alarm not applied, an alarm slot test is running"))
-            return
-        }
-        guard alarmEnabled else {
-            ble.disableStrapAlarm()
-            return
-        }
-        guard let next = Self.nextSmartAlarmDate(minutes: alarmMinutes, weekdays: []) else {
-            ble.disableStrapAlarm()
-            return
-        }
-        ble.armStrapAlarm(at: next)
+    // MARK: - Settings loaders
+
+    /// Persisted alarm repeat days (missing or malformed → every day).
+    nonisolated static func loadAlarmWeekdays(_ d: UserDefaults) -> Set<Int> {
+        AlarmDays.decode(d.object(forKey: alarmWeekdaysKey))
+    }
+
+    nonisolated static func loadRingTracker(_ d: UserDefaults) -> RingTracker {
+        d.string(forKey: ringTrackerKey).flatMap(RingTracker.init(rawValue:)) ?? .steps
+    }
+
+    nonisolated static func loadStepGoal(_ d: UserDefaults) -> Int {
+        let v = d.integer(forKey: stepGoalKey)
+        return v > 0 ? v : defaultStepGoal
     }
 
     /// The next strictly-future local time at `minutes` after midnight on an allowed weekday (empty =
@@ -244,21 +438,6 @@ final class AppModel: ObservableObject {
             return fire
         }
         return nil
-    }
-
-    /// The firmware alarm is one absolute instant with no recurrence; re-arm daily so a strap that stays
-    /// connected keeps waking the user after day one (upstream).
-    private func scheduleDailySmartAlarmRearm() {
-        alarmRearmTimer?.invalidate()
-        let cal = Calendar.current
-        guard let firstFire = cal.nextDate(after: Date(),
-                                           matching: DateComponents(hour: 0, minute: 1, second: 0),
-                                           matchingPolicy: .nextTime) else { return }
-        let timer = Timer(fire: firstFire, interval: 24 * 60 * 60, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.applySmartAlarm() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        alarmRearmTimer = timer
     }
 
     // MARK: - Log

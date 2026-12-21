@@ -52,6 +52,7 @@ final class DebugLogger: @unchecked Sendable {
         level = defaults.bool(forKey: Self.verboseKey) ? .verbose : .normal
         headerLines = extraHeader
         queue.sync {
+            // swiftlint:disable:next unexplained_try_optional - reason: openPart() right after reports a missing folder through writeFailed
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             openPart()
             pruneLocked()
@@ -60,6 +61,7 @@ final class DebugLogger: @unchecked Sendable {
 
     /// The real app folder; nil if Application Support can't be made (then the app just runs without it).
     static func makeDefault() -> DebugLogger? {
+        // swiftlint:disable:next unexplained_try_optional - reason: no Application Support folder means the app runs without a debug log, as before it existed
         guard let dir = try? StorePaths.strapLogDirectory() else { return nil }
         return DebugLogger(directory: dir)
     }
@@ -78,13 +80,35 @@ final class DebugLogger: @unchecked Sendable {
         queue.async { self.writeLocked(channel, LiveState.redactPii(text), now: now) }
     }
 
-    func mark() {
+    /// One Mark: its number in this session and the moment it was tapped, so a later note can link to it.
+    struct MarkStamp: Equatable { let number: Int; let at: Date }
+
+    /// Writes `MARK #N` now and returns N with the tap time (sync, so the note sheet can show it at once).
+    @discardableResult
+    func mark() -> MarkStamp {
         let now = clock()
-        queue.async { self.markCount += 1; self.writeLocked(.user, "MARK #\(self.markCount)", now: now) }
+        return queue.sync {
+            markCount += 1
+            writeLocked(.user, "MARK #\(markCount)", now: now)
+            return MarkStamp(number: markCount, at: now.wall)
+        }
+    }
+
+    /// The newest `count` lines of this session, shortened for a glance (see `LogLine.glance`), oldest first.
+    func glanceLines(_ count: Int) -> [String] {
+        queue.sync { recent.suffix(count).map { LogLine.glance($0.1) } }
+    }
+
+    /// The note typed after a Mark: `NOTE #N (+15 s): text`, same N as the mark (see `MarkNote`).
+    func note(_ text: String, for mark: MarkStamp) {
+        guard let line = MarkNote.line(number: mark.number, markedAt: mark.at, now: clock().wall, text: text) else {
+            return
+        }
+        record(.user, line)
     }
 
     func note(_ text: String) {
-        let t = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
+        let t = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(MarkNote.maxChars))
         guard !t.isEmpty else { return }
         record(.user, "NOTE " + t)
     }
@@ -159,6 +183,7 @@ final class DebugLogger: @unchecked Sendable {
             for id in plan.included {
                 out += "\n===== session \(id) =====\n"
                 for f in (bySession[id] ?? []).sorted(by: { $0.name < $1.name }) {
+                    // swiftlint:disable:next unexplained_try_optional - reason: an unreadable old session is left out of the export; the summary still lists the sessions included
                     if let d = try? Data(contentsOf: directory.appendingPathComponent(f.name)) {
                         out += String(decoding: d, as: UTF8.self)
                     }
@@ -200,6 +225,7 @@ final class DebugLogger: @unchecked Sendable {
             .sorted { $0.name < $1.name }
         var lastSession: String?
         for f in files {
+            // swiftlint:disable:next unexplained_try_optional - reason: an unreadable old session is left out of the clipboard copy
             guard let d = try? Data(contentsOf: directory.appendingPathComponent(f.name)) else { continue }
             for line in String(decoding: d, as: UTF8.self).split(separator: "\n") {
                 guard let sp = line.firstIndex(of: " "), let t = iso.date(from: String(line[..<sp])), t >= since
@@ -216,8 +242,10 @@ final class DebugLogger: @unchecked Sendable {
     func clearAll() {
         let now = clock()
         queue.sync {
+            // swiftlint:disable:next unexplained_try_optional - reason: closing a handle we are about to drop; nothing to recover
             try? handle?.close(); handle = nil
             pending.removeAll(); recent.removeAll()
+            // swiftlint:disable:next unexplained_try_optional - reason: clearing is best effort; a file that stays is cleared again next time or aged out by Retention
             for f in listLocked() { try? FileManager.default.removeItem(at: directory.appendingPathComponent(f.name)) }
             part = 1
             openPart()
@@ -313,6 +341,7 @@ final class DebugLogger: @unchecked Sendable {
             partBytes += pending.count
             pending.removeAll(keepingCapacity: true)
             if partBytes >= Retention.maxPartBytes {
+                // swiftlint:disable:next unexplained_try_optional - reason: rolling to the next part; the old handle is dropped either way
                 try? h.close(); handle = nil
                 part += 1
                 openPart()
@@ -320,6 +349,7 @@ final class DebugLogger: @unchecked Sendable {
             }
         } catch {
             writeFailed = String(describing: error).prefix(120).description
+            // swiftlint:disable:next unexplained_try_optional - reason: the write already failed and is recorded in writeFailed
             try? h.close(); handle = nil
             if pending.count > 4 * 1024 * 1024 { pending.removeFirst(pending.count - 2 * 1024 * 1024) }
         }
@@ -336,8 +366,11 @@ final class DebugLogger: @unchecked Sendable {
         if !fm.fileExists(atPath: url.path) {
             guard fm.createFile(atPath: url.path, contents: Data(headerText().utf8)) else { return }
         }
+        // swiftlint:disable:next unexplained_try_optional - reason: nil handle is handled by flushLocked, which records log-write-failed
         handle = try? FileHandle(forWritingTo: url)
+        // swiftlint:disable:next unexplained_try_optional - reason: a failed seek fails the next write, which flushLocked records
         _ = try? handle?.seekToEnd()
+        // swiftlint:disable:next unexplained_try_optional - reason: unknown size counts as 0, so the part rolls a little late at worst
         partBytes = (try? fm.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
     }
 
@@ -367,12 +400,14 @@ final class DebugLogger: @unchecked Sendable {
 
     private func listLocked() -> [LogFileInfo] {
         let fm = FileManager.default
+        // swiftlint:disable:next unexplained_try_optional - reason: an unreadable folder lists as empty; nothing is deleted or exported from it
         guard let names = try? fm.contentsOfDirectory(atPath: directory.path) else { return [] }
         return names.compactMap { name in
             // session-<yyyyMMdd>-<HHmmss>-<id>-p<NNN>.log
             guard name.hasPrefix("session-"), name.hasSuffix(".log") else { return nil }
             let parts = name.dropLast(4).split(separator: "-")
             guard parts.count == 5 else { return nil }
+            // swiftlint:disable:next unexplained_try_optional - reason: missing attributes count as size 0 and distant past, so the file sorts oldest
             let attrs = try? fm.attributesOfItem(atPath: directory.appendingPathComponent(name).path)
             return LogFileInfo(name: name, sessionId: String(parts[3]),
                                bytes: attrs?[.size] as? Int ?? 0,
@@ -382,6 +417,7 @@ final class DebugLogger: @unchecked Sendable {
 
     private func pruneLocked() {
         for f in Retention.filesToDelete(listLocked(), currentSession: sessionId, now: clock().wall) {
+            // swiftlint:disable:next unexplained_try_optional - reason: pruning is best effort; the next prune retries
             try? FileManager.default.removeItem(at: directory.appendingPathComponent(f.name))
         }
     }

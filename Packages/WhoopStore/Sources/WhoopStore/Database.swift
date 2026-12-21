@@ -1153,6 +1153,41 @@ extension WhoopStore {
                 t.primaryKey(["deviceId", "ts", "sequence"])
             }
         }
+        // Workout recording (noop-lite Phase 1). The tables are `workout_session*` because `workout` is
+        // already upstream's imported/detected-workout table (v1, v33). Column names are snake_case on
+        // purpose: these tables are noop-lite only, so they do not follow upstream's camelCase; that is
+        // also why `deleteAllData` clears `workout_session` by hand (its `deviceId` loop cannot see it).
+        // `ended_at` NULL means the workout is still recording, which is how the app resumes after a kill.
+        // `workout_session_period` holds the spans that count as the workout (a session without pauses has one
+        // default period); marks keep both the phone clock (`ts_ms`) and the strap's own event time
+        // (`strap_ts`, double-tap only) so the double-tap delay can be measured.
+        migrator.registerMigration("v49-workouts") { db in
+            try db.create(table: "workout_session") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("device_id", .text).notNull()
+                t.column("activity", .text)
+                t.column("placement", .text).notNull()
+                t.column("heavy_data", .integer).notNull().defaults(to: 0)
+                t.column("started_at", .integer).notNull()
+                t.column("ended_at", .integer)
+                t.column("reviewed", .integer).notNull().defaults(to: 0)
+                t.column("app_version", .text)
+            }
+            try db.create(index: "workout_session_started_at", on: "workout_session", columns: ["started_at"])
+            try db.create(table: "workout_session_period") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("workout_id", .integer).notNull().references("workout_session", onDelete: .cascade)
+                t.column("start_ts", .integer).notNull()
+                t.column("end_ts", .integer).notNull()
+            }
+            try db.create(table: "workout_session_mark") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("workout_id", .integer).notNull().references("workout_session", onDelete: .cascade)
+                t.column("ts_ms", .integer).notNull()
+                t.column("source", .text).notNull()
+                t.column("strap_ts", .integer)
+            }
+        }
         return migrator
     }
 }

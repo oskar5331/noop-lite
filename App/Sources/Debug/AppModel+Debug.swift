@@ -21,9 +21,30 @@ extension AppModel {
         }
     }
 
-    func debugMark() {
-        debugLogger?.mark()
+    /// Writes `MARK #N` and returns it, so the note sheet can link its note to N (nil without a log folder).
+    @discardableResult
+    func debugMark() -> DebugLogger.MarkStamp? {
+        let stamp = debugLogger?.mark()
+        if let stamp { floatingMark.lastMarkNumber = stamp.number }
         confirmToStrap("mark")
+        return stamp
+    }
+
+    /// The optional note after a Mark, logged as `NOTE #N (+15 s): text`.
+    func debugNote(_ text: String, for mark: DebugLogger.MarkStamp) { debugLogger?.note(text, for: mark) }
+
+    /// Debug log › Options › Floating Mark button; the change is logged like the other options.
+    func setFloatingMark(_ on: Bool) {
+        objectWillChange.send()
+        floatingMark.enabled = on
+        if on { floatingMark.hiddenThisLaunch = false }
+        debugLogger?.record(.state, "floating-mark \(on ? "on" : "off")")
+    }
+
+    /// "Hide until next launch" in the floating Mark panel.
+    func hideFloatingMarkThisLaunch() {
+        floatingMark.hiddenThisLaunch = true
+        debugLogger?.record(.state, "floating-mark hidden until next launch")
     }
 
     func debugStartTest(_ name: String) {
@@ -35,8 +56,6 @@ extension AppModel {
         debugLogger?.endTest(result: result)
         confirmToStrap("test end")
     }
-
-    func debugNote(_ text: String) { debugLogger?.note(text) }
 
     /// One x1 buzz after an update from the phone, if the switch is on and the link is ready.
     func confirmToStrap(_ what: String) {
@@ -53,8 +72,9 @@ extension AppModel {
             "state: connected=\(live.connected) bonded=\(live.bonded) encrypted=\(live.encryptedBond) "
                 + "worn=\(live.worn) battery=\(live.batteryPct.map { String(Int($0)) + "%" } ?? "?")",
             "sync: last=\(synced) error=\(live.lastSyncError ?? "none")",
-            "settings: alarm=\(alarmEnabled ? "on \(alarmMinutes / 60):\(String(format: "%02d", alarmMinutes % 60))" : "off") "
-                + "experiments=\(experimentsEnabled) verbose=\(debugLogger?.verbose ?? false) confirmBuzz=\(confirmBuzz)",
+            "settings: alarms=\(alarms.filter(\.enabled).count)/\(alarms.count) on, strap holds \(loadedAlarms?.slots.count ?? 0) "
+                + "experiments=\(experimentsEnabled) verbose=\(debugLogger?.verbose ?? false) confirmBuzz=\(confirmBuzz) "
+                + "floatingMark=\(floatingMark.enabled)",
         ]
     }
 
@@ -67,26 +87,37 @@ extension AppModel {
     func debugStoreLines() async -> [String] {
         guard let store = repo.store else { return ["store: not open"] }
         var out: [String] = []
+        // swiftlint:disable:next unexplained_try_optional - reason: store stats are optional extras in the export summary; absent means unreadable
         if let counts = try? await store.storageRowCounts() {
             out.append("store rows: " + counts.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
                 .joined(separator: " "))
         }
+        // swiftlint:disable:next unexplained_try_optional - reason: as above, an unreadable newest-sample time is simply left out
         if let ts = try? await store.latestHRSampleTs(deviceId: ble.deviceId) {
             out.append("store newest HR sample: \(ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: TimeInterval(ts))))")
         }
+        // swiftlint:disable:next unexplained_try_optional - reason: as above, an unreadable cursor is simply left out
         if let trim = try? await store.cursor("strap_trim") { out.append("cursor strap_trim=\(trim)") }
         return out.isEmpty ? ["store: no stats"] : out
     }
 
     /// Snapshot, flush and build the share file (used by Share and by Capture bug report).
     func debugExport(bugReport: String? = nil) async -> URL? {
-        guard let logger = debugLogger else { return try? exportLogFile() }
+        guard let logger = debugLogger else {
+            do { return try exportLogFile() } catch {
+                live.append(log: Self.stamped("Debug log export failed: \(error)"))
+                return nil
+            }
+        }
         if let bugReport {
             logger.record(.user, "BUG-REPORT")
             for l in debugSnapshotLines() { logger.record(.state, "snapshot " + l) }
             logger.note(bugReport)
         }
         let summary = debugSnapshotLines() + (await debugStoreLines())
-        return try? logger.exportFile(summary: summary)
+        do { return try logger.exportFile(summary: summary) } catch {
+            logger.record(.state, "export failed: \(error)")
+            return nil
+        }
     }
 }

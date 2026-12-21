@@ -50,6 +50,46 @@ final class HapticStepTests: XCTestCase {
         XCTAssertEqual(MaverickHaptics.customBuzz(steps: [.effect(47)]).count, 12)
     }
 
+    func testCustomBuzzPlaysMapToOverallLoopAndClamp() {
+        let cases: [(plays: Int, loop: UInt8)] = [(1, 0), (5, 4), (0, 0), (-3, 0), (6, 4), (100, 4)]
+        for item in cases {
+            let body = MaverickHaptics.customBuzz(steps: [.effect(47)], plays: item.plays)
+            XCTAssertEqual(body.count, 12)
+            XCTAssertEqual(body.last, item.loop, "plays \(item.plays)")
+        }
+    }
+
+    func testRepeatingRowsGetTheLoopGapAndLeadIn() {
+        let row: [HapticStep] = [.effect(1), .pause(ms: 300), .effect(1), .pause(ms: 300), .effect(1), .effect(47)]
+        XCTAssertEqual(Array(MaverickHaptics.customBuzz(steps: row, plays: 3)[1...8]), [129, 1, 158, 1, 158, 1, 47, 158])
+        XCTAssertEqual(Array(MaverickHaptics.customBuzz(steps: row, plays: 1)[1...8]), [1, 158, 1, 158, 1, 47, 0, 0])
+        XCTAssertEqual(AlarmHapticPattern.custom(steps: row, loops: true).effects, [129, 1, 158, 1, 158, 1, 47, 158])
+        XCTAssertEqual(AlarmHapticPattern.custom(steps: row, loops: false).effects, [1, 158, 1, 158, 1, 47, 0, 0])
+        // Already starts and ends with a pause: unchanged.
+        XCTAssertEqual(HapticStepEncoder.loopSafe([.pause(ms: 50), .effect(47), .pause(ms: 100)]),
+                       [.pause(ms: 50), .effect(47), .pause(ms: 100)])
+        // No free slot: written as is.
+        let full = [HapticStep](repeating: .effect(47), count: HapticStepEncoder.slotCount)
+        XCTAssertEqual(HapticStepEncoder.loopSafe(full), full)
+        XCTAssertEqual(HapticStepEncoder.loopSafe([]), [])
+        // One free slot: the gap wins over the lead-in.
+        let seven = [HapticStep](repeating: .effect(1), count: 7)
+        XCTAssertEqual(HapticStepEncoder.loopSafe(seven), seven + [.pause(ms: 300)])
+        // An effect the encoder drops doesn't count: the row really starts with the pause.
+        XCTAssertEqual(HapticStepEncoder.loopSafe([.effect(118), .pause(ms: 300), .effect(1)]),
+                       [.pause(ms: 300), .effect(1), .pause(ms: 300)])
+        XCTAssertEqual(HapticStepEncoder.loopSafe([.effect(118)]), [])
+    }
+
+    func testLoopingCustomAlarmUsesProvenRepeatsAndDuration() {
+        let looped = AlarmHapticPattern.custom(steps: [.effect(47)], loops: true)
+        XCTAssertEqual(looped.repeats, 7)
+        let body = AlarmPayload.setAlarmRev4(wakeEpochMs: 1_700_000_000_000, alarmId: 6, pattern: looped)
+        XCTAssertEqual(body[18], 7)
+        XCTAssertEqual(body[19], 30)
+        XCTAssertEqual(AlarmHapticPattern.custom(steps: [.effect(47)], loops: false).repeats, 0)
+    }
+
     func testCustomAlarmPatternHasNoRepeatsOrCrescendo() {
         let pattern = AlarmHapticPattern.custom(steps: [.effect(14), .pause(ms: 300), .effect(14)])
         XCTAssertEqual(pattern.effects, [14, 158, 14, 0, 0, 0, 0, 0])
@@ -72,5 +112,11 @@ final class HapticStepTests: XCTestCase {
                        "47, pause 250 ms")
         XCTAssertTrue(HapticStepEncoder.isEmpty([.effect(118)]))
         XCTAssertFalse(HapticStepEncoder.isEmpty([.pause(ms: 240)]))
+    }
+
+    func testShortBuzzIsTheCanonicalEffectWithoutItsTrailingPause() {
+        XCTAssertEqual(MaverickHaptics.customBuzz(steps: MaverickHaptics.shortBuzzSteps),
+                       [0x01, 47, 0, 0, 0, 0, 0, 0, 0, 0x00, 0x00, 0x00])
+        XCTAssertEqual(Array(MaverickHaptics.notificationBuzz(loops: 1)[1...2]), [47, 152], "full buzz keeps the pause")
     }
 }

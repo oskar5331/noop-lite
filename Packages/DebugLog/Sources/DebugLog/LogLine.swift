@@ -77,6 +77,18 @@ public enum LogLine {
             + "\(channel.rawValue) \(escape(text))"
     }
 
+    /// A saved line shortened for a glance (the floating Mark panel): `HH:mm:ss text`, without the date,
+    /// the zone, the seconds-since-launch and the channel. A line in another shape comes back unchanged.
+    public static func glance(_ line: String) -> String {
+        let parts = line.split(separator: " ", maxSplits: 3, omittingEmptySubsequences: false)
+        let timeStartChars = 11, timeEndChars = 19   // "2026-12-18T13:52:04.123+02:00" -> "13:52:04"
+        guard parts.count == 4, parts[0].count > timeEndChars, parts[1].hasPrefix("+"),
+              LogChannel(rawValue: String(parts[2])) != nil else { return line }
+        let stamp = parts[0]
+        let time = stamp[stamp.index(stamp.startIndex, offsetBy: timeStartChars)..<stamp.index(stamp.startIndex, offsetBy: timeEndChars)]
+        return "\(time) \(parts[3])"
+    }
+
     /// Keep one event on one line.
     public static func escape(_ s: String) -> String {
         s.replacingOccurrences(of: "\r", with: "\\r").replacingOccurrences(of: "\n", with: "\\n")
@@ -100,6 +112,7 @@ public enum LogLine {
 
     /// Normal level: a hex run of 16+ characters becomes `<N bytes hex>` so frames stay readable and small.
     public static func compactHex(_ s: String) -> String {
+        // swiftlint:disable:next unexplained_try_optional - reason: constant pattern; if it ever failed the line is written unshortened
         guard let re = try? NSRegularExpression(pattern: "\\b[0-9a-fA-F]{16,}\\b") else { return s }
         let ns = s as NSString
         var out = s

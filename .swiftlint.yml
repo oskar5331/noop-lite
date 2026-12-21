@@ -22,11 +22,49 @@ included:
   - App/Sources/App/StrapProbe.swift
   - App/Sources/App/AlarmSlotTest.swift
   - App/Sources/BLE/StrapTransport.swift
+  - App/Sources/BLE/StandardHRPause.swift
   - App/Sources/BLE/StreamDiagnostics.swift
+  - App/Sources/BLE/PausedReconnectPolicy.swift
   - App/Sources/Data/NightMetrics.swift
   - App/Sources/Data/Repository.swift
   - App/Sources/Data/LiveMetrics.swift
   - App/Sources/Data/HRCoverage.swift
+  - App/Sources/Data/StepTotals.swift
+  - App/Sources/Data/SqueezeAxis.swift
+  - App/Sources/Data/WorkoutDynamicAxis.swift
+  - App/Sources/Data/DriftingMark.swift
+  - App/Sources/Data/LivePlot.swift
+  - App/Sources/App/GlanceLogic.swift
+  - App/Sources/App/WorkoutDetail.swift
+  - App/Sources/App/AppModel+WorkoutUI.swift
+  - App/Sources/Workout
+  - App/Widgets
+  - App/Shared
+  - App/Sources/App/DoubleTapNotifier.swift
+  - App/Sources/App/BackgroundSync.swift
+  - App/Sources/App/BackgroundSyncScheduler.swift
+  - App/Sources/App/SyncWakeLog.swift
+  - App/Sources/App/TestCardPlan.swift
+  - App/Sources/App/TestCardController.swift
+  - App/Sources/App/TestCardIntent.swift
+  - AppTests/TestCardPlanTests.swift
+  - AppTests/BackgroundSyncTests.swift
+  - AppTests/StandardHRPauseTests.swift
+  - App/Sources/App/AlarmBook.swift
+  - App/Sources/App/AlarmRefresh.swift
+  - App/Sources/App/AlarmMirror.swift
+  - App/Sources/App/AlarmKitScheduler.swift
+  - App/Sources/App/AppModel+Alarms.swift
+  - App/Sources/App/AlarmListLogic.swift
+  - App/Sources/App/Reminders.swift
+  - App/Sources/App/LiveHrMode.swift
+  - AppTests/LiveHrModeTests.swift
+  - AppTests/AlarmBookTests.swift
+  - AppTests/AlarmRefreshTests.swift
+  - AppTests/AlarmListWriteTests.swift
+  - AppTests/AlarmListLogicTests.swift
+  - AppTests/RemindersTests.swift
+  - AppTests/AlarmMirrorTests.swift
   - AppTests/Support
   - AppTests/FakeStrapTests.swift
   - AppTests/AlarmSlotTestTests.swift
@@ -36,8 +74,36 @@ included:
   - AppTests/RepositoryTests.swift
   - AppTests/ContinuousSyncTests.swift
   - AppTests/StreamDiagnosticsTests.swift
+  - AppTests/GlanceLogicTests.swift
+  - AppTests/SqueezeAxisTests.swift
+  - AppTests/WorkoutDynamicAxisTests.swift
+  - AppTests/DriftingMarkTests.swift
+  - AppTests/RestCueScheduleTests.swift
+  - AppTests/WorkoutTickThrottleTests.swift
+  - AppTests/LiveActivityIntentTests.swift
+  - AppTests/ThemeTokensTests.swift
+  - AppTests/WorkoutSetupTests.swift
+  - AppTests/RestTimerTests.swift
+  - AppTests/ActiveWorkoutStateTests.swift
+  - AppTests/WorkoutTextTests.swift
+  - AppTests/PostSyncRecountTests.swift
+  - AppTests/WorkoutFactsTests.swift
+  - AppTests/WorkoutDetailTests.swift
+  - AppTests/DoubleTapDelayTests.swift
+  - AppTests/WorkoutRecentsTests.swift
+  - AppTests/WorkoutRealtimeTests.swift
+  - AppTests/WorkoutRecorderTests.swift
+  - AppTests/DoubleTapTestTests.swift
+  - AppTests/FloatingMarkSettingsTests.swift
+  - AppTests/LiveActivityUpdatePolicyTests.swift
+  - Packages/WhoopProtocol/Sources/WhoopProtocol/AlarmPlanner.swift
+  - Packages/WhoopProtocol/Tests/WhoopProtocolTests/AlarmPlannerTests.swift
   - Packages/DebugLog/Sources
   - Packages/DebugLog/Tests
+
+# Upstream copy (UPSTREAM.md), inside the listed Workout directory.
+excluded:
+  - App/Sources/Workout/WorkoutCatalog.swift
 
 function_body_length:
   warning: 40

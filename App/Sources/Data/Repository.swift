@@ -15,6 +15,8 @@ final class Repository: ObservableObject {
     @Published private(set) var lastError: String?
     /// Heart-rate coverage since local midnight (continuous sync status in Settings).
     @Published private(set) var todayCoverage: HRCoverage.Summary?
+    /// Steps since local midnight from the strap's step counter (Now ring). nil until read.
+    @Published private(set) var stepsToday: Int?
 
     private(set) var store: WhoopStore?
     var deviceId: String
@@ -53,7 +55,7 @@ final class Repository: ObservableObject {
         await refreshCoverage(now: now, calendar: calendar)
     }
 
-    /// Recompute today's heart-rate coverage (midnight → now).
+    /// Recompute today's heart-rate coverage and step total (midnight → now).
     func refreshCoverage(now: Date = Date(), calendar: Calendar = .current) async {
         guard let store else { return }
         let from = Int(calendar.startOfDay(for: now).timeIntervalSince1970)
@@ -61,6 +63,14 @@ final class Repository: ObservableObject {
         guard let hr = try? await store.hrSamples(deviceId: deviceId, from: from, to: to - 1,
                                                   limit: Self.perNightLimit) else { return }
         todayCoverage = HRCoverage.summarize(timestamps: hr.map(\.ts), from: from, to: to)
+        if let steps = try? await store.stepSamples(deviceId: deviceId, from: from, to: to, limit: Self.perNightLimit) {
+            stepsToday = StepTotals.total(steps)
+        }
+    }
+
+    /// Size of the database files on disk (Settings → storage). nil before the store opens.
+    func databaseSizeBytes() async -> Int64? {
+        await store?.databaseFileSizeBytes()
     }
 
     static func dayKey(_ d: Date, calendar: Calendar = .current) -> String {

@@ -20,6 +20,7 @@ the API (`POST .../actions/workflows/ci.yml/dispatches` with `ref`).
 1. Install SideStore once by following https://sidestore.io (needs a computer for the first setup
    only). AltStore works the same way with AltServer on a computer.
 2. In SideStore: **My Apps → +**, choose `NoopLite-unsigned.ipa`, sign in with your Apple ID if asked.
+   The app includes a Live Activity extension; a free-account SideStore/AltStore install registers it as one more App ID.
 3. If iOS says the developer is untrusted: Settings → General → VPN & Device Management → your Apple
    ID → *Trust*. iOS 16+ also needs Settings → Privacy & Security → **Developer Mode** on.
 
@@ -57,3 +58,40 @@ Settings → turn on **Experiments** → **Strap test**. With the strap connecte
 3. Tap **Alarm in 2 minutes**, lock the phone, wait. Note whether the strap buzzes on its own.
    Then tap **Restore my daily alarm**.
 4. Tap **Prepare strap log** → **Share strap log** and send the log, with what you felt.
+
+## Background sync test
+iOS lets the app sync history in the background: a background refresh asked for every 15 minutes (iOS
+decides when it really runs; none while Background App Refresh or Low Power Mode is off), and extra
+time around every sync that starts while the phone is locked. To see what that buys, and what live heart
+rate in the background costs:
+1. Day A: Settings → Sync → **Live heart rate: Auto** (the default). Charge both to 100%, then Strap test
+   → Debug log → **Battery test → Start**. Use the phone normally; after 24 h tap **End**: the result line
+   (hours, strap and phone drop per hour, live HR hours) appears under **Last result** with Copy.
+2. Day B: the same with **Live heart rate: Always**.
+3. Each evening, Settings → **Share strap log** and look for these lines:
+   - `Wake: source=bgRefresh|strapEvent|connect|hrPacket|foreground bg=yes sinceSync=903s` — what woke
+     the app and how long since the last completed sync. With live HR off, `strapEvent` lines also show
+     `eventGap=` (the time since the previous strap event).
+   - `Sync: offload started … battery=78%` and `Sync: offload ended after 42s rows=1234 battery=78%`,
+     followed by `Battery: phone=83% strap=78% 3912mV liveHR=off mode=auto`.
+   - `BGRefresh: granted, plan=…` / `BGRefresh: done after …`, and `BGTask: granted, remaining 29s` /
+     `BGTask: ended|expired after …`. An `expired` line means iOS cut a sync short.
+4. Compare the two days: the gaps in `sinceSync`, how many `bgRefresh` wakes iOS granted, and the
+   battery drop on strap and phone.
+
+## Shortcuts card test
+Checks whether a Shortcuts automation can put a Live Activity on the Lock Screen while noop-lite is not
+on screen. The card shows "Test card", your next alarm (or "No alarm") and a 10-minute countdown; it greys
+out after 15 minutes and is removed the next time you open the app (or with Strap test → **End test cards**).
+1. Optional first check: Settings → Experiments → **Strap test** → **Show test card now**. A card should
+   appear on the Lock Screen. If not, check iOS Settings → noop-lite → Live Activities is on.
+2. Shortcuts app → **Automation** → **+** → **Time of Day**, a time 2-3 minutes ahead, **Daily**,
+   **Run Immediately** → action **Show test card** (search "noop-lite").
+3. Test A, app suspended: open noop-lite, then go to the Home Screen (don't swipe it away) and lock the
+   phone. Wait for the automation time; note whether the card appears.
+4. Test B, app not running: swipe noop-lite away in the app switcher, move the automation time ahead
+   again, lock the phone and wait.
+5. Open noop-lite, Settings → **Share strap log**, and send it with what you saw. The `Probe: test card`
+   lines say how the app was started (`launch=`, `appState=`), whether Live Activities were allowed
+   (`activitiesEnabled=`), the card id or the error iOS gave, and whether the strap was connected.
+

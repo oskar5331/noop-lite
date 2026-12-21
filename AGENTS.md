@@ -7,19 +7,27 @@ A small, offline iPhone companion (iOS 17+) for a **WHOOP 5.0** strap, derived f
 [ryanbr/noop](https://github.com/ryanbr/noop). Other straps, brands and platforms are out of scope.
 
 MVP only: pair + auto-reconnect, background history sync, live HR, battery and wear state, silent
-haptic alarm, local SQLite storage, CSV/JSON export, one simple daily view (resting HR, nightly
+haptic alarms (a list, with an optional phone backup ring via AlarmKit, per the scoped exception), local SQLite storage, CSV/JSON export, one simple daily view (resting HR, nightly
 HRV RMSSD, sleep duration).
 
 Out of scope, even if upstream has it: any server, account, telemetry, crash reporting or network
 call; recovery/strain scoring models, AI coach, journals, imports, HealthKit, widgets, watch app,
 Live Activities, i18n, design systems, parity harnesses. When in doubt, leave it out.
+Scoped exception: a Live Activity is allowed only while a workout records (WidgetKit extension
+`NoopLiteWidgets`, `App/Widgets`), showing activity, bpm and elapsed time, and AlarmKit alarms are allowed
+only as the phone backup for strap alarms (`AlarmMirror`, `AlarmKitScheduler`); no other widgets or uses.
 
 One exception for experiments: the **Strap test** screen (Settings → Experiments, off by default;
 `App/Sources/App/StrapProbe.swift`, `UI/StrapTestView.swift`). It exists to confirm on a real strap
 what the docs can't (alarm wake, double-tap, buzz counts). It may only send commands the 5/MG send
 allowlist already admits (plus REBOOT_STRAP 29, upstream's 5.0-confirmed Restart, added
 for clearing a stuck buzz), must log every action as a `Probe:` line, and never writes device config.
-Add a probe action only when the owner asks for that specific check. No WHOOP firmware, decompiled code, logos or assets; protocol facts live in the decoders and
+Add a probe action only when the owner asks for that specific check.
+For the owner's Shortcuts check (can an automation start a Live Activity while the app is suspended or
+swiped away?), Strap test also has a test-only Live Activity card and nothing else: the `Show test card`
+App Intent (`App/TestCardIntent.swift`, a `LiveActivityIntent` + `AppShortcutsProvider`),
+`App/TestCardController.swift` / `App/TestCardPlan.swift`, `App/Shared/TestCardActivityAttributes.swift` and
+its `TestCardLiveActivity` in the `NoopLiteWidgets` extension. No WHOOP firmware, decompiled code, logos or assets; protocol facts live in the decoders and
 `whoop_protocol.json`, never as hard-coded hex in app code.
 
 ## Commands
@@ -48,7 +56,8 @@ and the more it must be covered by a `swift test` that needs no app, strap or Co
   stream into CRC-checked frames (`FrameCheck`, `FrameRejectReason`); `Schema` loads packet layouts
   from `Resources/whoop_protocol.json` via `Bundle.module`; `Interpreter` turns frames into
   `ParsedFrame`; `Streams`/`HistoricalStreams` produce typed samples (`HRSample`, `RRInterval`,
-  `BatterySample`, …). `DeviceFamily` and `Whoop5*` files hold WHOOP 5.0 ("puffin") specifics.
+  `BatterySample`, …). `DeviceFamily` and `Whoop5*` files hold WHOOP 5.0 ("puffin") specifics. `AlarmPlanner` plans the
+  alarm list into the strap's slots.
   Never import CoreBluetooth/UIKit here.
 - `Packages/WhoopStore` — GRDB (pinned exact 6.29.3) over SQLite. `WhoopStore` is an `actor`;
   `Database.swift` holds the ordered migration list (append only, never edit a shipped migration);
@@ -66,10 +75,27 @@ and the more it must be covered by a `swift test` that needs no app, strap or Co
     attaches a transport and feeds notifications through `BLEManager.ingestNotification`.
   - `Collect/` — `Collector` (live samples → store) and `Backfiller` (HISTORY_START/END/COMPLETE
     state machine: persist decoded rows, then set the `strap_trim` cursor, then ack).
+  - Alarms: `App/AppModel+Alarms`, `AlarmRefresh`, `AlarmBook`, `Reminders`, `AlarmMirror` (phone backup ring)
+    and `AlarmListLogic` (pure screen logic) in `App/`; screens in `UI/Alarm/`.
   - `Data/` — `Repository` (per-night reads + CSV/JSON export), `NightMetrics` (pure sleep / resting
     HR / RMSSD math), `DeviceRegistry`.
-  - `App/` — `AppModel` (owns LiveState, BLEManager, Repository; strap model and alarm settings) and
-    the `@main` app. `UI/` — three SwiftUI tabs: Now, History, Settings.
+  - `App/` — `AppModel` (owns LiveState, BLEManager, Repository; strap model and the alarm list) and
+    the `@main` app. `UI/` — the "Glance" design: three horizontally paged screens (Now, Night,
+    Alarm) with page dots in `RootView`; Settings is a sheet behind the gear, Live (HR graph, HRV,
+    motion) a sheet behind the pulse button on Now. Look and feel come from the "noop-lite CVI" design
+    system: `UI/Theme/` (tokens, see the Theme rule below) and the 11 CVI components in `UI/Components/`
+    (StatusLine, TrackerRing, Tile, GroupedList, Toggle, SegmentedControl, Button, DayChips, PageDots,
+    ResultChip, EventLog). Pure screen logic (ring progress, alarm days, 7-night series, Live ranges,
+    appearance) is in `App/GlanceLogic.swift`, tested by `AppTests/GlanceLogicTests`. The Live graph's
+    data path (`LiveState.hrSession` 1 Hz session buffer → `Data/LivePlot.swift` axes and smoothing →
+    `Data/SqueezeAxis.swift` for the Squeezed range) is tested by `AppTests/SqueezeAxisTests`.
+    App icon: `App/Resources/Assets.xcassets`. Background sync: `App/BackgroundSync.swift` (BGAppRefreshTask
+    every 15 min, background-task assertion around background offloads, `Wake:`/`Sync:`/`BGTask:` log
+    lines) over the pure `App/BackgroundSyncScheduler.swift` and `App/SyncWakeLog.swift`, tested by
+    `AppTests/BackgroundSyncTests`; the Settings "Live heart rate" mode (Auto / Always) is `AppModel.liveHrMode` (`App/LiveHrMode.swift`);
+    `Battery:` lines and the Debug log battery test are `Debug/BatteryMonitor.swift` over `DebugLog/BatteryLog.swift`.
+- `App/Widgets/` + `App/Shared/` — the `NoopLiteWidgets` extension (workout Live Activity, plus the Strap
+  test's Shortcuts test card) and the `WorkoutActivityAttributes` / `TestCardActivityAttributes` both targets compile; the app side is `App/Sources/Workout/WorkoutLiveActivity.swift`.
 - `AppTests/` — XCTest bundle `NoopLiteTests`, hosted by the app, run on the iOS Simulator in CI.
   `Support/FakeStrap.swift` replays `Resources/*.json` captures (`{"hex","char","ts_ms"}`) over the
   transport seam into a temp `WhoopStore`.
@@ -83,6 +109,14 @@ and the more it must be covered by a `swift test` that needs no app, strap or Co
 - Bluetooth connect / bond / reconnect / backfill logic encodes many field-found bugs. When trimming,
   remove whole features; never "simplify" retry, watchdog or bond handling.
 - Package tests must pass before every commit.
+- **Theme / tokens.** `App/Resources/Theme/tokens.json` (copied from the CVI design system) is the
+  only source of colours, type, spacing, radii and sizes. `tools/gen-theme/gen_theme.py` generates
+  `UI/Theme/ThemeTokens.swift` and `UI/Theme/Theme.generated.swift` from it: never edit those by hand;
+  change tokens.json and rerun the script (`--check` reports drift; `AppTests/ThemeTokensTests` fails on
+  it too). Views read roles only (`@Environment(\.theme)`, `ThemeSpace`, `ThemeRadius`, `ThemeSize`,
+  `.textStyle(ThemeType.…)`, `ComponentMetrics` for component sizes the tokens don't cover): no colour,
+  hex or size literal in `App/Sources/UI` outside `UI/Theme` (`tools/gen-theme/check-ui-literals.sh`).
+  A new theme is one more column of values in tokens.json plus a `ThemeChoice` case.
 - Subagents: Opus at most, never Fable. Use as few agents as the work allows.
 - Everything here is under PolyForm Noncommercial 1.0.0 (inherited). Keep LICENSE, NOTICE and
   ATTRIBUTION.md intact.

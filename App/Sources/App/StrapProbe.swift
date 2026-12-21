@@ -31,9 +31,9 @@ enum StrapProbe {
     static let effectAlarmSlotId: UInt8 = 6
 
     /// The Effects "arm as alarm" step: slot 6, a full lead after `now`, the custom pattern.
-    static func effectAlarmStep(_ steps: [HapticStep], now: Date) -> AlarmSlotStep {
+    static func effectAlarmStep(_ steps: [HapticStep], loops: Bool = false, now: Date) -> AlarmSlotStep {
         AlarmSlotStep(slotId: effectAlarmSlotId, fireAt: testAlarmDate(now: now),
-                      pattern: .custom(steps: steps), label: "effects")
+                      pattern: .custom(steps: steps, loops: loops), label: "effects")
     }
 }
 
@@ -41,11 +41,15 @@ enum StrapProbe {
 extension AppModel {
     func probeBuzz(loops: Int) { ble.buzzStrap(loops: loops) }
 
-    /// Arms the strap's alarm slot for ~2 minutes from now. This REPLACES the daily alarm on the strap
-    /// until `probeRestoreDailyAlarm()` runs or the strap reconnects with the daily alarm on.
+    /// Arms the strap's alarm slot 1 for ~2 minutes from now. It shares the slot test's guard, so the alarm
+    /// list is not rewritten over it until the window ends or `probeRestoreDailyAlarm()` runs.
     func probeAlarmSoon() {
         let when = StrapProbe.testAlarmDate()
         live.append(log: Self.stamped("Probe: test alarm requested for \(Self.logTimeFormatter.string(from: when))"))
+        let end = when.addingTimeInterval(AlarmSlotTestPlan.endGraceSeconds)
+        slotTestActiveUntil = end
+        loadedAlarms = nil
+        scheduleSlotTestExpiry(at: end)
         ble.armStrapAlarm(at: when)
         ble.getStrapAlarm()
         confirmToStrap("test alarm armed")
@@ -55,6 +59,7 @@ extension AppModel {
     func probeReboot() {
         live.append(log: Self.stamped("Probe: reboot requested"))
         ble.rebootStrap()
+        loadedAlarms = nil   // a reboot may clear the slots; the next refresh loads the list again
     }
 
     func probeReadAlarm() {
@@ -65,14 +70,14 @@ extension AppModel {
     func probeDisarm() {
         live.append(log: Self.stamped("Probe: alarm disarm requested"))
         ble.disableStrapAlarm()
+        loadedAlarms = nil   // the strap no longer holds the list; the next refresh loads it again
         confirmToStrap("alarm disarmed")
     }
 
-    /// Put the strap back on the user's daily alarm setting (arm it, or disarm if it is off).
+    /// Put the strap back on the alarm list (rewrites every slot).
     func probeRestoreDailyAlarm() {
-        live.append(log: Self.stamped("Probe: restoring the daily alarm setting"))
-        cancelSlotTest()
-        applySmartAlarm()
+        live.append(log: Self.stamped("Probe: restoring the alarm list"))
+        restoreAlarmList(reason: "probe restore")
         confirmToStrap("daily alarm restored")
     }
 }
@@ -85,6 +90,7 @@ extension AppModel {
         let plan = AlarmSlotTestPlan.make(kind, now: Date())
         live.append(log: Self.stamped("Probe: slot test \(kind.name) start"))
         ble.disableStrapAlarm()
+        loadedAlarms = nil   // the strap no longer holds the list; if the app dies mid-test the next launch re-arms it
         slotTestActiveUntil = plan.endDate
         for step in plan.steps {
             let time = Self.logTimeFormatter.string(from: step.fireAt)
@@ -98,24 +104,23 @@ extension AppModel {
         confirmToStrap("slot test armed")
     }
 
-    /// Ends the slot test: clears the flag, clears all strap alarms, then restores the daily alarm.
-    func probeEndSlotTest() {
-        live.append(log: Self.stamped("Probe: slot test end, restoring the daily alarm"))
+    /// Ends a test: clears the flag, then rewrites the strap (which clears the test slots first).
+    /// The strap's slots no longer match the list, so forget what we thought it held and refill it.
+    private func restoreAlarmList(reason: String) {
         cancelSlotTest()
-        ble.disableStrapAlarm()
-        applySmartAlarm()
+        loadedAlarms = nil
+        refreshAlarms(reason: reason)
     }
 
-    /// Puts the daily alarm back once the test window has passed, in case End test is never tapped.
+    /// Puts the alarm list back once the test window has passed, in case Restore is never tapped.
     private func scheduleSlotTestExpiry(at end: Date) {
         slotTestEndTimer?.invalidate()
         let timer = Timer(fire: end.addingTimeInterval(AlarmSlotTestPlan.expiryMarginSeconds), interval: 0,
                           repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                self.live.append(log: Self.stamped("Probe: slot test window over, restoring the daily alarm"))
-                self.cancelSlotTest()
-                self.applySmartAlarm()
+                self.live.append(log: Self.stamped("Probe: slot test window over, restoring the alarm list"))
+                self.restoreAlarmList(reason: "slot test window over")
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -132,17 +137,18 @@ extension AppModel {
 @MainActor
 extension AppModel {
     /// Effects: play a custom waveform row now.
-    func probeEffectPlay(_ steps: [HapticStep]) { ble.playCustomHaptic(steps) }
+    func probeEffectPlay(_ steps: [HapticStep], plays: Int = 1) { ble.playCustomHaptic(steps, plays: plays) }
 
     /// Effects: clear every strap alarm, then arm slot 6 two minutes out with the row. Shares the slot
-    /// test's active-until guard and expiry timer, so End test / the expiry restores the daily alarm.
-    func probeEffectArmAsAlarm(_ steps: [HapticStep], now: Date = Date()) {
-        let step = StrapProbe.effectAlarmStep(steps, now: now)
+    /// test's active-until guard and expiry timer, so Restore / the expiry restores the alarm list.
+    func probeEffectArmAsAlarm(_ steps: [HapticStep], loops: Bool = false, now: Date = Date()) {
+        let step = StrapProbe.effectAlarmStep(steps, loops: loops, now: now)
         let end = step.fireAt.addingTimeInterval(AlarmSlotTestPlan.endGraceSeconds)
         live.append(log: Self.stamped(
             "Probe: effect alarm plan: slot \(step.slotId) at \(Self.logTimeFormatter.string(from: step.fireAt)), "
-            + HapticStepEncoder.describe(steps)))
+            + HapticStepEncoder.describe(steps) + (loops ? ", loop 30 s" : ", once")))
         ble.disableStrapAlarm()
+        loadedAlarms = nil   // as in the slot test: a kill mid-test must not leave the list unarmed
         slotTestActiveUntil = end
         ble.armStrapAlarmSlot(step.slotId, at: step.fireAt, pattern: step.pattern, label: step.label)
         scheduleSlotTestExpiry(at: end)
