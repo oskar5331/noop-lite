@@ -9,7 +9,8 @@ public struct NightSummary: Identifiable, Equatable, Codable {
     /// Window the numbers were computed over (unix seconds, [start, end)).
     public let windowStart: Int
     public let windowEnd: Int
-    /// Seconds the strap reported the wearer asleep; nil when the strap sent no sleep-state samples.
+    /// Seconds asleep (`NightMetrics.sleepSeconds`: night blocks from the first still period that leads
+    /// into SLEEP); nil when the strap sent no sleep-state samples.
     public let sleepSeconds: Int?
     /// Lowest 5-minute mean heart rate in the sleep span (or the whole window without sleep state).
     public let restingHR: Int?
@@ -17,7 +18,7 @@ public struct NightSummary: Identifiable, Equatable, Codable {
     public let hrvRmssd: Double?
     public let hrSamples: Int
     public let rrIntervals: Int
-    /// First and last asleep second (unix, from `NightMetrics.sleepSpan`); nil without sleep state.
+    /// Start and end of the night blocks (unix, from `NightMetrics.sleepSpan`); nil without sleep state.
     /// Read by the Night screen for the sleep / wake times.
     public var sleepStart: Int? = nil
     public var sleepEnd: Int? = nil
@@ -54,24 +55,73 @@ public enum NightMetrics {
         return (Int(start.timeIntervalSince1970), Int(end.timeIntervalSince1970))
     }
 
-    /// Seconds asleep: each asleep sample counts the time until the next sample, capped at
-    /// `maxSleepSampleGapSeconds`; the last sample counts 1 s. nil when there are no samples at all.
-    public static func sleepSeconds(_ samples: [SleepStateSample]) -> Int? {
-        guard !samples.isEmpty else { return nil }
-        let s = samples.sorted { $0.ts < $1.ts }
-        var total = 0
-        for i in s.indices where s[i].state == asleepState {
-            let next = i + 1 < s.count ? s[i + 1].ts : s[i].ts + 1
-            total += min(max(next - s[i].ts, 0), maxSleepSampleGapSeconds)
-        }
-        return total
+    /// Strap still state: motion-only, it comes first and the strap's SLEEP flag follows late (field log
+    /// 19-20 Dec 2026: still from 02:13, SLEEP only from 03:05), so the night is counted from it.
+    public static let stillState = 1
+    /// Wake or up runs shorter than this inside the night count as sleep (turning over, a short wake-up);
+    /// longer ones split the night and are left out. Owner's definition, issue #31.
+    public static let shortWakeBridgeSeconds = 15 * 60
+
+    /// One rest block: still/asleep samples joined across wake gaps under `shortWakeBridgeSeconds`.
+    struct RestBlock: Equatable {
+        var start: Int
+        var end: Int
+        var seconds: Int
+        var hasAsleep: Bool
     }
 
-    /// First and last asleep timestamps, or nil when the strap never reported sleep.
+    /// Rest blocks in time order. Each sample lasts until the next one, capped at `maxSleepSampleGapSeconds`
+    /// (the last one 1 s); a data hole is never counted but does not split a block.
+    static func restBlocks(_ samples: [SleepStateSample]) -> [RestBlock] {
+        let s = samples.sorted { $0.ts < $1.ts }
+        var blocks: [RestBlock] = []
+        var open: RestBlock?
+        var pendingWakeSeconds = 0
+        for i in s.indices {
+            let next = i + 1 < s.count ? s[i + 1].ts : s[i].ts + 1
+            let dur = min(max(next - s[i].ts, 0), maxSleepSampleGapSeconds)
+            let resting = s[i].state == stillState || s[i].state == asleepState
+            if resting {
+                var b = open ?? RestBlock(start: s[i].ts, end: s[i].ts, seconds: 0, hasAsleep: false)
+                b.seconds += pendingWakeSeconds + dur   // a short wake gap inside the night counts
+                b.end = s[i].ts + dur
+                b.hasAsleep = b.hasAsleep || s[i].state == asleepState
+                open = b
+                pendingWakeSeconds = 0
+            } else if let b = open {
+                pendingWakeSeconds += dur
+                if pendingWakeSeconds >= shortWakeBridgeSeconds {
+                    blocks.append(b)
+                    open = nil
+                    pendingWakeSeconds = 0
+                }
+            }
+        }
+        if let b = open { blocks.append(b) }
+        return blocks
+    }
+
+    /// The night's blocks: from the first block that reaches SLEEP to the last one that does. Still-only
+    /// blocks before or after are lying awake, not the night; ones in between are part of it.
+    static func nightBlocks(_ samples: [SleepStateSample]) -> ArraySlice<RestBlock> {
+        let blocks = restBlocks(samples)
+        guard let first = blocks.firstIndex(where: \.hasAsleep),
+              let last = blocks.lastIndex(where: \.hasAsleep) else { return [] }
+        return blocks[first...last]
+    }
+
+    /// Seconds asleep: still and asleep time in the night blocks plus the short wake gaps inside them.
+    /// 0 when the strap never reported SLEEP; nil when there are no samples at all.
+    public static func sleepSeconds(_ samples: [SleepStateSample]) -> Int? {
+        guard !samples.isEmpty else { return nil }
+        return nightBlocks(samples).reduce(0) { $0 + $1.seconds }
+    }
+
+    /// Start of the first night block and end of the last, or nil when the strap never reported SLEEP.
     public static func sleepSpan(_ samples: [SleepStateSample]) -> (start: Int, end: Int)? {
-        let asleep = samples.filter { $0.state == asleepState }.map(\.ts)
-        guard let lo = asleep.min(), let hi = asleep.max() else { return nil }
-        return (lo, hi + 1)
+        let night = nightBlocks(samples)
+        guard let lo = night.first?.start, let hi = night.last?.end else { return nil }
+        return (lo, hi)
     }
 
     /// Lowest mean of any `restingBucketSeconds` bucket holding at least `minSamplesPerBucket` samples.

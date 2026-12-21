@@ -24,6 +24,7 @@ included:
   - App/Sources/BLE/StrapTransport.swift
   - App/Sources/BLE/StandardHRPause.swift
   - App/Sources/BLE/StreamDiagnostics.swift
+  - App/Sources/BLE/PausedReconnectPolicy.swift
   - App/Sources/Data/NightMetrics.swift
   - App/Sources/Data/Repository.swift
   - App/Sources/Data/LiveMetrics.swift

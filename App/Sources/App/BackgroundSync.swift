@@ -111,7 +111,8 @@ final class BackgroundSync {
         }
         wake(.bgRefresh)
         let plan = BackgroundSyncScheduler.plan(connected: live.connected, bonded: live.bonded,
-                                                backfilling: live.backfilling)
+                                                backfilling: live.backfilling,
+                                                reconnectPaused: ble.reconnectPausedForBondLoop)
         log("BGRefresh: granted, plan=\(plan.rawValue)")
         switch plan {
         case .startOffload:
@@ -123,6 +124,10 @@ final class BackgroundSync {
             break   // offloadEnded completes it
         case .awaitReconnect:
             completeRefresh(success: true, reason: "no strap link, auto-reconnect pending")
+        case .retryPausedReconnect:
+            // Logs "parking a standing connect" when the floor allows; otherwise the floor holds.
+            ble.standingConnectWhilePausedIfDue()
+            completeRefresh(success: true, reason: "auto-reconnect paused, standing connect re-parked if due")
         }
     }
     #endif

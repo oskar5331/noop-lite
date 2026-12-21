@@ -24,6 +24,20 @@ final class BackgroundSyncTests: XCTestCase {
         XCTAssertEqual(S.plan(connected: false, bonded: true, backfilling: false), .awaitReconnect)
     }
 
+    /// Field log 20 Dec 2026: a paused link sat 9.5 h with refreshes doing nothing. While paused and
+    /// unlinked, a refresh re-parks the standing connect; a live link keeps its normal plan.
+    func testPlan_pausedWithoutLinkRetriesTheParkedConnect() {
+        typealias S = BackgroundSyncScheduler
+        XCTAssertEqual(S.plan(connected: false, bonded: false, backfilling: false, reconnectPaused: true),
+                       .retryPausedReconnect)
+        XCTAssertEqual(S.plan(connected: false, bonded: false, backfilling: false, reconnectPaused: false),
+                       .awaitReconnect)
+        XCTAssertEqual(S.plan(connected: true, bonded: false, backfilling: false, reconnectPaused: true),
+                       .awaitReconnect)
+        XCTAssertEqual(S.plan(connected: true, bonded: true, backfilling: false, reconnectPaused: true),
+                       .startOffload)
+    }
+
     func testBackgroundTaskOnlyForBackgroundOffloadNotYetHeld() {
         typealias S = BackgroundSyncScheduler
         XCTAssertTrue(S.needsBackgroundTask(inBackground: true, offloadRunning: true, alreadyHeld: false))

@@ -17,8 +17,67 @@ final class NightMetricsTests: XCTestCase {
         let s = [SleepStateSample(ts: 10, state: 0), SleepStateSample(ts: 20, state: 2),
                  SleepStateSample(ts: 90, state: 2), SleepStateSample(ts: 95, state: 3)]
         XCTAssertEqual(NightMetrics.sleepSpan(s)?.start, 20)
-        XCTAssertEqual(NightMetrics.sleepSpan(s)?.end, 91)
+        XCTAssertEqual(NightMetrics.sleepSpan(s)?.end, 95, "the last asleep sample lasts until UP")
         XCTAssertNil(NightMetrics.sleepSpan([SleepStateSample(ts: 1, state: 0)]))
+    }
+
+    // MARK: Night blocks (issue #31)
+
+    /// Seconds after 23:00 for a clock time on the 19-20 Dec night (times after midnight wrap).
+    private func t(_ h: Int, _ m: Int, _ sec: Int) -> Int {
+        let hour = h < 23 ? h + 24 : h
+        return (hour - 23) * 3600 + m * 60 + sec
+    }
+
+    /// 1 Hz samples from state transitions [(time, state)], ending one second before `end`.
+    private func samples(_ transitions: [(Int, Int)], end: Int) -> [SleepStateSample] {
+        var out: [SleepStateSample] = []
+        for (i, tr) in transitions.enumerated() {
+            let stop = i + 1 < transitions.count ? transitions[i + 1].0 : end
+            for ts in tr.0..<stop { out.append(SleepStateSample(ts: ts, state: tr.1)) }
+        }
+        return out
+    }
+
+    /// The strap's transitions from Oskar's 19-20 Dec log (FW-CONSOLE SLEEPFLAG lines), with the morning
+    /// UP assumed at 08:30 (the sync gap hid it). Still from 02:13:09, SLEEP from 03:05:39; the earlier
+    /// still runs (23:25-01:42) never reach SLEEP and end in a 31-minute wake, so they don't count.
+    func testNight_19_20Dec_countsFromTheStillPeriodLeadingIntoSleep() {
+        let (wake, still, asleep, up) = (0, 1, 2, 3)
+        let s = samples([(t(23, 0, 0), wake), (t(23, 25, 5), still), (t(23, 43, 13), wake),
+                         (t(23, 52, 12), still), (t(0, 13, 35), wake), (t(0, 22, 36), still),
+                         (t(0, 52, 5), wake), (t(1, 5, 42), still), (t(1, 42, 9), wake),
+                         (t(2, 13, 9), still), (t(2, 21, 39), wake), (t(2, 27, 14), still),
+                         (t(3, 5, 39), asleep), (t(8, 30, 0), up)], end: t(9, 0, 0))
+        XCTAssertEqual(NightMetrics.sleepSeconds(s), t(8, 30, 0) - t(2, 13, 9), "6 h 16 min 51 s")
+        XCTAssertEqual(NightMetrics.sleepSpan(s)?.start, t(2, 13, 9))
+        XCTAssertEqual(NightMetrics.sleepSpan(s)?.end, t(8, 30, 0))
+    }
+
+    /// A 15-minute wake splits the night and is left out; a 14:59 one is bridged and counted.
+    func testWakeGapAtTheBridgeLimit() {
+        let bridge = NightMetrics.shortWakeBridgeSeconds
+        let short = samples([(0, 2), (3600, 0), (3600 + bridge - 1, 2)], end: 7200 + bridge)
+        XCTAssertEqual(NightMetrics.sleepSeconds(short), 7200 + bridge)
+        let long = samples([(0, 2), (3600, 0), (3600 + bridge, 2)], end: 7200 + bridge)
+        XCTAssertEqual(NightMetrics.sleepSeconds(long), 3600 + 3600)
+    }
+
+    /// Still-only time outside the first and last SLEEP blocks is lying awake; between them it counts.
+    func testStillOnlyBlocksCountOnlyInsideTheNight() {
+        let gap = NightMetrics.shortWakeBridgeSeconds
+        let s = samples([(0, 1), (1000, 0), (1000 + gap, 2), (2000 + gap, 0), (2000 + 2 * gap, 1),
+                         (3000 + 2 * gap, 0), (3000 + 3 * gap, 2), (4000 + 3 * gap, 0),
+                         (4000 + 4 * gap, 1)], end: 5000 + 4 * gap)
+        XCTAssertEqual(NightMetrics.sleepSeconds(s), 3000, "sleep 1000 + still between 1000 + sleep 1000")
+        XCTAssertEqual(NightMetrics.sleepSpan(s)?.start, 1000 + gap)
+        XCTAssertEqual(NightMetrics.sleepSpan(s)?.end, 4000 + 3 * gap)
+    }
+
+    /// Still without SLEEP is not a night (the strap never decided the wearer slept).
+    func testStillWithoutSleepCountsZero() {
+        XCTAssertEqual(NightMetrics.sleepSeconds(samples([(0, 1), (3600, 0)], end: 4000)), 0)
+        XCTAssertNil(NightMetrics.sleepSpan(samples([(0, 1)], end: 3600)))
     }
 
     func testRestingHRIsTheLowestFullBucketMean() {
