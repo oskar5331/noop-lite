@@ -13,6 +13,11 @@ final class BuzzBlindTestTests: XCTestCase {
         }
     }
 
+    func testWaitCoversTheLongestPattern() {
+        let wait = BuzzBlindTest().playGuardSeconds
+        for pattern in BuzzPattern.suggested { XCTAssertGreaterThanOrEqual(wait, pattern.longestPlaySeconds, pattern.name) }
+    }
+
     func testUsesTheInjectedOrder() {
         let test = BuzzBlindTest(shuffle: { $0.reversed() })
         XCTAssertEqual(test.current?.message, BuzzPattern.suggested.last?.message)

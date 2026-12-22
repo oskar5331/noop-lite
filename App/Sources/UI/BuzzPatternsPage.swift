@@ -117,10 +117,10 @@ struct BuzzPatternsPage: View {
     }
 
     private func waitUntilPlayed() async {
-        guard playing != nil else { return }
+        guard let playing else { return }
         do {
-            try await Task.sleep(for: .seconds(BuzzBlindTest.playGuardSeconds))
-            playing = nil
+            try await Task.sleep(for: .seconds(test?.playGuardSeconds ?? playing.longestPlaySeconds))
+            self.playing = nil
         } catch {
             // Cancelled: the page closed, and its state goes with it.
         }

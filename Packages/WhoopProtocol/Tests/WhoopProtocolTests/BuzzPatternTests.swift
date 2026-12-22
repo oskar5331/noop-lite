@@ -41,6 +41,12 @@ final class BuzzPatternTests: XCTestCase {
         XCTAssertEqual(BuzzPattern.variations.map(wire), expected)
     }
 
+    func testLongestPlayCountsEveryBuzzPauseAndRepeat() {
+        XCTAssertEqual(BuzzPattern.suggested[0].longestPlaySeconds, 1.26, accuracy: 0.001)
+        // Error: (10 ms lead-in + 3 buzzes + 3 pauses of 140 ms) x 2 + margin
+        XCTAssertEqual(BuzzPattern.suggested[6].longestPlaySeconds, 5.92, accuracy: 0.001)
+    }
+
     /// Nothing is cut or changed by the encoder's caps, so what the page describes is what is sent.
     func testEveryPatternFitsTheCaps() {
         for pattern in all {

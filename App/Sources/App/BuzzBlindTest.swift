@@ -21,8 +21,9 @@ struct BuzzBlindTest: Equatable {
 
     /// Twice each: once can be luck, more makes the test too long to finish.
     static let repeatsPerPattern = 2
-    /// Longest pattern is about 3 s; the strap ignores a new pattern while one plays, which would spoil a round.
-    static let playGuardSeconds: TimeInterval = 4
+    /// Wait after every play: the strap ignores a new pattern while one plays, which would spoil a round.
+    /// The same for all patterns, because a wait that fits each one would give the answer away.
+    var playGuardSeconds: TimeInterval { rounds.map(\.longestPlaySeconds).max() ?? 0 }
 
     let rounds: [BuzzPattern]
     private(set) var answers: [Answer] = []

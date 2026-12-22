@@ -33,6 +33,22 @@ public struct BuzzPattern: Equatable, Identifiable, Sendable {
         self.plays = plays
     }
 
+    /// Longest one buzz took on a 5.0 (a buzz plus its 240 ms pause took up to 1.0 s); shorter effects end sooner.
+    static let longestEffectMs = 760
+    /// Room for the Bluetooth write before the buzz starts.
+    static let startMarginMs = 500
+
+    /// Longest this pattern can still be buzzing after it is sent. The strap ignores a new pattern until then.
+    public var longestPlaySeconds: Double {
+        let rowMs = MaverickHaptics.playedSteps(steps, plays: plays).reduce(0) { total, step in
+            switch step {
+            case .effect: return total + Self.longestEffectMs
+            case .pause(let ms): return total + ms
+            }
+        }
+        return Double(rowMs * MaverickHaptics.clampedPlays(plays) + Self.startMarginMs) / 1000
+    }
+
     // DRV library effects (names from the driver family's list; how they feel on a 5.0 is what the page tests).
     private static let strongClick = HapticStep.effect(1)
     private static let tripleClick = HapticStep.effect(12)
