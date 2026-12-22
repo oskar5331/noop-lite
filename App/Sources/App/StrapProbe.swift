@@ -139,6 +139,15 @@ extension AppModel {
     /// Effects: play a custom waveform row now.
     func probeEffectPlay(_ steps: [HapticStep], plays: Int = 1) { ble.playCustomHaptic(steps, plays: plays) }
 
+    /// Buzz patterns: play one candidate message pattern. `context` says where it came from ("button", "blind test 3").
+    func probePatternPlay(_ pattern: BuzzPattern, context: String) {
+        live.append(log: Self.stamped("Probe: pattern \(pattern.name) (\(context))"))
+        ble.playCustomHaptic(pattern.steps, plays: pattern.plays)
+    }
+
+    /// Buzz patterns: one line per blind test answer, and one for the final score.
+    func probeBlindTestLog(_ line: String) { live.append(log: Self.stamped("Probe: \(line)")) }
+
     /// Effects: clear every strap alarm, then arm slot 6 two minutes out with the row. Shares the slot
     /// test's active-until guard and expiry timer, so Restore / the expiry restores the alarm list.
     func probeEffectArmAsAlarm(_ steps: [HapticStep], loops: Bool = false, now: Date = Date()) {

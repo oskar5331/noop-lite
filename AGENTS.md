@@ -23,6 +23,8 @@ what the docs can't (alarm wake, double-tap, buzz counts). It may only send comm
 allowlist already admits (plus REBOOT_STRAP 29, upstream's 5.0-confirmed Restart, added
 for clearing a stuck buzz), must log every action as a `Probe:` line, and never writes device config.
 Add a probe action only when the owner asks for that specific check.
+Its Buzz patterns page (`UI/BuzzPatternsPage.swift`, `BuzzPattern` in WhoopProtocol, `App/BuzzBlindTest.swift`) holds
+candidate message patterns only; no feature uses them until the owner has picked them on the strap.
 For the owner's Shortcuts check (can an automation start a Live Activity while the app is suspended or
 swiped away?), Strap test also has a test-only Live Activity card and nothing else: the `Show test card`
 App Intent (`App/TestCardIntent.swift`, a `LiveActivityIntent` + `AppShortcutsProvider`),
