@@ -1,0 +1,28 @@
+name: Retro
+
+# Separate from CI so that editing a PR description re-runs this check, not the slow iOS tests.
+on:
+  pull_request:
+    branches: [main, app-layer]
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  retro:
+    # Branch rules refer to this name; renaming it silently un-requires the check.
+    name: Retro linked
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Test the checker
+        run: python3 -m unittest discover -s tools/retro-check
+      - name: Check the PR description and the linked retro
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/retro-check/check_retro.py
