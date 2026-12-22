@@ -35,6 +35,10 @@ public final class UNNotificationRequest {
     public init(identifier: String, content: UNNotificationContent, trigger: UNNotificationTrigger?) {}
 }
 public final class UNNotification {}
+public enum UNAuthorizationStatus: Int { case notDetermined, denied, authorized, provisional, ephemeral }
+public final class UNNotificationSettings {
+    public var authorizationStatus: UNAuthorizationStatus { .notDetermined }
+}
 public protocol UNUserNotificationCenterDelegate: AnyObject {
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void)
@@ -45,5 +49,7 @@ public final class UNUserNotificationCenter {
     public func requestAuthorization(options: UNAuthorizationOptions,
                                      completionHandler: @escaping (Bool, Error?) -> Void) {}
     public func removePendingNotificationRequests(withIdentifiers: [String]) {}
+    public func removeDeliveredNotifications(withIdentifiers: [String]) {}
+    public func getNotificationSettings(completionHandler: @escaping (UNNotificationSettings) -> Void) {}
     public func add(_ request: UNNotificationRequest, withCompletionHandler: ((Error?) -> Void)? = nil) {}
 }

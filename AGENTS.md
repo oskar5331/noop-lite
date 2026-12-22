@@ -75,6 +75,10 @@ and the more it must be covered by a `swift test` that needs no app, strap or Co
     attaches a transport and feeds notifications through `BLEManager.ingestNotification`.
   - `Collect/` — `Collector` (live samples → store) and `Backfiller` (HISTORY_START/END/COMPLETE
     state machine: persist decoded rows, then set the `strap_trim` cursor, then ack).
+  - Strap alerts (local notifications, Settings → Notifications): `App/StrapOffReminderPlan` (pure) +
+    `StrapOffReminder` (strap off the wrist for N min, not while charging; banked wrist events from history
+    catch up a missed live one) and `App/BatteryAlerts` over upstream's `BatteryAlertPolicy` (charged / low).
+    Bluetooth turned off ends the link through the disconnect path (`BLE/RadioOffLink`).
   - Alarms: `App/AppModel+Alarms`, `AlarmRefresh`, `AlarmBook`, `Reminders`, `AlarmMirror` (phone backup ring)
     and `AlarmListLogic` (pure screen logic) in `App/`; screens in `UI/Alarm/`.
   - `Data/` — `Repository` (per-night reads + CSV/JSON export), `NightMetrics` (pure sleep / resting

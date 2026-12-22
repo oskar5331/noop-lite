@@ -236,17 +236,6 @@ enum GlanceText {
     /// How often the "Synced … ago" tile and the alarm countdown refresh.
     static let syncedRefreshSeconds: TimeInterval = 30
 
-    /// SF Symbol for a battery level (the status line's battery glyph).
-    static func batterySymbol(_ pct: Double) -> String {
-        switch pct {
-        case ..<13: return "battery.0percent"
-        case ..<38: return "battery.25percent"
-        case ..<63: return "battery.50percent"
-        case ..<88: return "battery.75percent"
-        default: return "battery.100percent"
-        }
-    }
-
     /// "just now", "4 min ago", "2 h ago", "3 d ago"; "Never" without a sync.
     static func ago(_ t: TimeInterval?, now: Date) -> String {
         guard let t else { return "Never" }
@@ -255,6 +244,16 @@ enum GlanceText {
         if s < 3_600 { return "\(s / 60) min ago" }
         if s < 86_400 { return "\(s / 3_600) h ago" }
         return "\(s / 86_400) d ago"
+    }
+
+    /// The battery pack's own charge as "48%", or nil when no pack reading stands (none attached).
+    static func packPercent(_ soc: Double?) -> String? {
+        soc.map { "\(Int($0.rounded()))%" }
+    }
+
+    /// Settings → Notifications warns only when a switch is on that iOS would silence (final mockup, 2026-12-21).
+    static func showsNotificationsOff(blocked: Bool, anySwitchOn: Bool) -> Bool {
+        blocked && anySwitchOn
     }
 
     /// Short link state for the Now header.

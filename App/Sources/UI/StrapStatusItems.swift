@@ -6,15 +6,31 @@ struct StrapStatusItems: View {
     @EnvironmentObject private var live: LiveState
 
     var body: some View {
-        HStack(spacing: ThemeSpace.s2) {
-            StatusDot(color: live.connectionStatusIsActive ? theme.accent
-                      : (live.connectionStatusIsIdle ? theme.warning : theme.inkFaint))
-            Text("WHOOP 5.0 · \(GlanceText.link(connected: live.connected, encryptedBond: live.encryptedBond))")
-            if let pct = live.batteryPct {
-                StatusSeparator()
-                Image(systemName: live.charging == true ? "battery.100percent.bolt" : GlanceText.batterySymbol(pct))
-                    .font(.system(size: ComponentMetrics.statusGlyph))
-                Text("\(Int(pct.rounded()))%").monospacedDigit()
+        VStack(alignment: .leading, spacing: ThemeSpace.s1) {
+            HStack(spacing: ThemeSpace.s2) {
+                if live.bluetoothOff {
+                    // iOS drops the link without a disconnect, so this state names the cause instead.
+                    StatusDot(color: theme.danger)
+                    Text("Bluetooth is off")
+                } else {
+                    StatusDot(color: live.connectionStatusIsActive ? theme.accent
+                              : (live.connectionStatusIsIdle ? theme.warning : theme.inkFaint))
+                    Text("WHOOP 5.0 · \(GlanceText.link(connected: live.connected, encryptedBond: live.encryptedBond))")
+                    if let pct = live.batteryPct {
+                        StatusSeparator()
+                        // Final mockup (Oskar, 2026-12-21): just the percent; a bolt right after it only while charging.
+                        Text("\(Int(pct.rounded()))%").monospacedDigit()
+                        if live.charging == true {
+                            Image(systemName: "bolt.fill")
+                                .font(.system(size: ComponentMetrics.statusGlyph))
+                        }
+                    }
+                }
+            }
+            // Oskar (2026-12-18): the pack gets its own row under the link line, only while one is attached.
+            if !live.bluetoothOff, let pack = GlanceText.packPercent(live.packSocPct) {
+                Text("Battery pack \(pack)").monospacedDigit()
+                    .padding(.leading, ComponentMetrics.statusDot + ThemeSpace.s2)
             }
         }
     }

@@ -174,5 +174,13 @@ final class GlanceLogicTests: XCTestCase {
         XCTAssertEqual(GlanceText.ago(100_000 + 50, now: now), "just now")
         XCTAssertEqual(GlanceText.link(connected: true, encryptedBond: true), "Connected")
         XCTAssertEqual(GlanceText.link(connected: false, encryptedBond: true), "Not connected")
+        XCTAssertEqual(GlanceText.packPercent(48.6), "49%")
+        XCTAssertNil(GlanceText.packPercent(nil))
+    }
+
+    func testNotificationsOffWarningOnlyWhenASwitchWouldBeSilenced() {
+        XCTAssertTrue(GlanceText.showsNotificationsOff(blocked: true, anySwitchOn: true))
+        XCTAssertFalse(GlanceText.showsNotificationsOff(blocked: true, anySwitchOn: false))
+        XCTAssertFalse(GlanceText.showsNotificationsOff(blocked: false, anySwitchOn: true))
     }
 }

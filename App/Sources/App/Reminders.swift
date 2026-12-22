@@ -10,7 +10,16 @@ enum ReminderKind: String, Codable {
 protocol ReminderCenter {
     func add(identifier: String, title: String, body: String, at date: Date)
     func remove(identifier: String)
+    /// Takes an already delivered notification off the lock screen (a "Strap charged" that is no longer true).
+    func removeDelivered(identifier: String)
     func requestAuthorization(completion: @escaping (Bool, Error?) -> Void)
+    /// True when the user turned notifications off for the app in iOS Settings (Settings → Notifications shows it).
+    func notificationsBlocked(completion: @escaping (Bool) -> Void)
+}
+
+extension ReminderCenter {
+    func removeDelivered(identifier: String) {}
+    func notificationsBlocked(completion: @escaping (Bool) -> Void) { completion(false) }
 }
 
 /// Generic "open the app" reminders (local notifications, no network). The first user is the alarm list:
@@ -125,7 +134,17 @@ struct SystemReminderCenter: ReminderCenter {
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [identifier])
     }
 
+    func removeDelivered(identifier: String) {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [identifier])
+    }
+
     func requestAuthorization(completion: @escaping (Bool, Error?) -> Void) {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound], completionHandler: completion)
+    }
+
+    func notificationsBlocked(completion: @escaping (Bool) -> Void) {
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            completion(settings.authorizationStatus == .denied)
+        }
     }
 }
