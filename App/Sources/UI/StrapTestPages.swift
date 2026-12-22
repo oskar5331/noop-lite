@@ -5,7 +5,7 @@ import SwiftUI
 // alarm writes stay.
 
 /// A pushed Strap test page: intro line, grouped sections, themed nav bar.
-private struct StrapTestPage<Content: View>: View {
+struct StrapTestPage<Content: View>: View {
     @Environment(\.theme) private var theme
     let title: String
     let intro: String
@@ -24,7 +24,7 @@ private struct StrapTestPage<Content: View>: View {
     }
 }
 
-private extension LiveState {
+extension LiveState {
     /// Strap writes need an encrypted link; buttons that send are disabled without one.
     var strapReady: Bool { connected && encryptedBond }
 }
@@ -55,6 +55,14 @@ struct BuzzTestPage: View {
                 }
                 .padding(.vertical, ThemeSpace.s2)
             } header: { GroupHeader("Buzz now") }
+            .groupedRows()
+
+            Section {
+                NavigationLink { BuzzPatternsPage() } label: {
+                    DetailRow("Buzz patterns", detail: "Play the message patterns, compare variations, take a blind test.")
+                        .frame(minHeight: ComponentMetrics.navRowHeight)
+                }
+            } header: { GroupHeader("Message patterns") }
             .groupedRows()
 
             Section {
