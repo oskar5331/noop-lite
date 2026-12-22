@@ -113,6 +113,10 @@ and the more it must be covered by a `swift test` that needs no app, strap or Co
 - Bluetooth connect / bond / reconnect / backfill logic encodes many field-found bugs. When trimming,
   remove whole features; never "simplify" retry, watchdog or bond handling.
 - Package tests must pass before every commit.
+- **Retro with every feature.** A PR into `app-layer` or `main` links the retro on the feature's issue
+  (`Retro: <link to the "## Retro" comment>`, one line per feature), written before the merge with untested
+  items marked "not strap tested" and updated after the strap test. Docs, CI or tooling only:
+  `Retro: none - reason: <why>`. The `Retro linked` check (`tools/retro-check/`) fails a PR without it.
 - **Theme / tokens.** `App/Resources/Theme/tokens.json` (copied from the CVI design system) is the
   only source of colours, type, spacing, radii and sizes. `tools/gen-theme/gen_theme.py` generates
   `UI/Theme/ThemeTokens.swift` and `UI/Theme/Theme.generated.swift` from it: never edit those by hand;
