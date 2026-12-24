@@ -32,7 +32,7 @@ struct AlarmsNotSetCard: View {
 
     /// Reconnect scans for the strap, Retry rewrites the list; a Bluetooth problem is fixed in iOS Settings.
     static func perform(_ reason: AlarmNotSetReason, scan: () -> Void, retry: () -> Void) {
-        guard reason.opensSettings else { return reason == .notWrittenYet ? retry() : scan() }
+        guard reason.opensSettings else { return reason == .strapNotConnected ? scan() : retry() }
         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
     }
 }

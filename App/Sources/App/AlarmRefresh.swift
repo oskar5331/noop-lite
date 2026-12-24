@@ -165,9 +165,9 @@ extension BLEManager {
     /// unacknowledged: an acknowledged one would complete on the CLIENT_HELLO's characteristic and could
     /// pass for its ack (upstream #1635).
     private var alarmAcknowledgeBlocker: String? {
-        if selectedModel.deviceFamily != .whoop5 { return "strap has no alarm slots" }
+        if selectedModel.deviceFamily != .whoop5 { return AlarmWriteOutcome.noSlotsReason }
         if !commandChannelReady { return "strap not connected" }
-        if !state.encryptedBond { return "strap not fully paired" }
+        if !state.encryptedBond { return AlarmWriteOutcome.notPairedReason }
         return nil
     }
 }

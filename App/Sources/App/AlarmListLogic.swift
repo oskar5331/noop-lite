@@ -258,15 +258,16 @@ enum AlarmUndo {
 // MARK: - Alarms not set
 
 enum AlarmNotSetReason: Equatable {
-    case strapNotConnected, bluetoothOff, bluetoothNotAllowed, notWrittenYet
+    case strapNotConnected, bluetoothOff, bluetoothNotAllowed, notWrittenYet, notConfirmed
 
     private static let offMarker = "Bluetooth is off"
     private static let deniedMarker = "allowed to use Bluetooth"
 
     /// BLEManager reports the radio state only as a `lastSyncError` message, so the reason is read from it.
     /// A connected strap that still lacks the list was not written to yet: retrying is the only useful action.
-    static func choose(lastSyncError: String?, connected: Bool) -> AlarmNotSetReason {
-        if connected { return .notWrittenYet }
+    /// `writeFailed`: the strap did not confirm the last writes. Without a link, the link is what to fix first.
+    static func choose(lastSyncError: String?, connected: Bool, writeFailed: Bool = false) -> AlarmNotSetReason {
+        if connected { return writeFailed ? .notConfirmed : .notWrittenYet }
         guard let message = lastSyncError else { return .strapNotConnected }
         if message.contains(deniedMarker) { return .bluetoothNotAllowed }
         if message.contains(offMarker) { return .bluetoothOff }
@@ -279,6 +280,7 @@ enum AlarmNotSetReason: Equatable {
         case .bluetoothOff: return "Bluetooth is off"
         case .bluetoothNotAllowed: return "Bluetooth not allowed"
         case .notWrittenYet: return "Not written to the strap yet"
+        case .notConfirmed: return "Not confirmed by the strap"
         }
     }
 
@@ -288,7 +290,7 @@ enum AlarmNotSetReason: Equatable {
     /// The card's button.
     var actionTitle: String {
         switch self {
-        case .notWrittenYet: return "Retry"
+        case .notWrittenYet, .notConfirmed: return "Retry"
         case .strapNotConnected: return "Reconnect"
         case .bluetoothOff, .bluetoothNotAllowed: return "Open Settings"
         }

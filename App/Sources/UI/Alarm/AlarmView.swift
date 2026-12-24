@@ -52,7 +52,7 @@ struct AlarmView: View {
         let next = model.nextOccurrence(now: now, calendar: calendar)
         let notSet = model.alarmsNotSet(now: now, calendar: calendar)
         return VStack(spacing: 0) {
-            StatusLine(onSettings: onSettings, onAdd: { editing = .new }) {
+            StatusLine(onSettings: onSettings, onAdd: { editing = .new }, onSync: { model.syncAlarmsNow() }) {
                 StatusDot(color: notSet ? theme.inkFaint : theme.accent)
                 Text(notSet ? "Alarms not set" : "Alarms")
             }
@@ -143,12 +143,13 @@ struct AlarmView: View {
     }
 
     private var notSetReason: AlarmNotSetReason {
-        AlarmNotSetReason.choose(lastSyncError: live.lastSyncError, connected: live.connected)
+        AlarmNotSetReason.choose(lastSyncError: live.lastSyncError, connected: live.connected,
+                                 writeFailed: model.alarmWrite.state.isFailed)
     }
 
     private func reconnect() {
         AlarmsNotSetCard.perform(notSetReason, scan: { model.scan() },
-                                 retry: { model.refreshAlarms(reason: "user", forceRewrite: true) })
+                                 retry: { model.syncAlarmsNow() })
     }
 
     // MARK: Bottom bar and toast

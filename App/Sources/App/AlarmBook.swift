@@ -6,6 +6,7 @@ import WhoopProtocol
 struct AlarmBook {
     static let alarmsKey = "noopLite.alarms"
     static let loadedKey = "noopLite.loadedAlarms"
+    static let writeStateKey = "noopLite.alarmWriteState"
     static let permissionsAskedKey = "noopLite.alarmPermissionsAsked"
     /// Keys of the single daily alarm this list replaced; read once by the migration, never written again.
     static let legacyEnabledKey = "noopLite.alarmEnabled"
@@ -54,6 +55,23 @@ struct AlarmBook {
         guard let loaded else { return defaults.removeObject(forKey: Self.loadedKey) }
         guard let data = encode(loaded, what: "strap alarm state") else { return }
         defaults.set(data, forKey: Self.loadedKey)
+    }
+
+    /// Saved so a failed write still shows after a relaunch. Nothing saved (first run, or a build that did not
+    /// confirm writes) counts as confirmed, so an update raises no card by itself.
+    func loadWriteState() -> AlarmWriteState {
+        guard let data = defaults.data(forKey: Self.writeStateKey) else { return .confirmed }
+        do {
+            return try JSONDecoder().decode(AlarmWriteState.self, from: data)
+        } catch {
+            log("Alarm: saved write state is corrupt, treating the writes as unconfirmed: \(error)")
+            return .failed(reason: "saved state unreadable")
+        }
+    }
+
+    func saveWriteState(_ state: AlarmWriteState) {
+        guard let data = encode(state, what: "alarm write state") else { return }
+        defaults.set(data, forKey: Self.writeStateKey)
     }
 
     /// True once the first alarm was saved and the permission prompts were raised.

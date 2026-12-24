@@ -2,6 +2,10 @@ import Foundation
 
 /// How one alarm burst ended.
 enum AlarmWriteOutcome: Equatable {
+    /// Shared with `AlarmWriteConfirmation.notRetryableReasons`, so a reworded reason can't bring back the
+    /// rewrite-every-sync loop.
+    static let notPairedReason = "strap not fully paired"
+    static let noSlotsReason = "strap has no alarm slots"
     /// Every write of the batch was acknowledged.
     case confirmed(batch: UUID, count: Int)
     /// A write errored, the link dropped, or the burst could not be sent acknowledged.

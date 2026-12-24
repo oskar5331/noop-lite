@@ -25,6 +25,13 @@ final class AlarmBookTests: XCTestCase {
         XCTAssertNil(book.loadLoaded())
     }
 
+    func testAFailedWriteSurvivesARelaunch() {
+        let (book, _, _) = makeBook()
+        XCTAssertEqual(book.loadWriteState(), .confirmed)
+        book.saveWriteState(.failed(reason: "lost"))
+        XCTAssertEqual(book.loadWriteState(), .failed(reason: "lost"))
+    }
+
     func testMigratesTheOldDailyAlarm() {
         let (book, defaults, lines) = makeBook()
         defaults.set(true, forKey: AlarmBook.legacyEnabledKey)

@@ -61,6 +61,7 @@ included:
   - AppTests/BatteryAlertsTests.swift
   - App/Sources/App/AlarmBook.swift
   - App/Sources/App/AlarmRefresh.swift
+  - App/Sources/App/AlarmWriteConfirmation.swift
   - App/Sources/App/AlarmMirror.swift
   - App/Sources/App/AlarmKitScheduler.swift
   - App/Sources/App/AppModel+Alarms.swift
@@ -70,6 +71,7 @@ included:
   - AppTests/LiveHrModeTests.swift
   - AppTests/AlarmBookTests.swift
   - AppTests/AlarmRefreshTests.swift
+  - AppTests/AlarmWriteConfirmationTests.swift
   - AppTests/AlarmListWriteTests.swift
   - AppTests/AlarmListLogicTests.swift
   - AppTests/RemindersTests.swift

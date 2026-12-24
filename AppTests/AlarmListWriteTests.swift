@@ -110,6 +110,21 @@ final class AlarmListWriteTests: XCTestCase {
         XCTAssertTrue(strap.written.isEmpty)
     }
 
+    /// The real burst's failure reaches the pure state the card is drawn from.
+    func testALostLinkLeavesTheWriteFailed() async throws {
+        let (ble, _) = try await makeAttachedStrap()
+        var confirmation = AlarmWriteConfirmation()
+        var resolution: AlarmWriteResolution?
+        ble.onAlarmWriteOutcome = { resolution = confirmation.resolve($0, confirmBuzz: true) }
+
+        let batch = ble.loadAlarmSlots(twoAlarmPlan())
+        confirmation.sent(batch: batch, trigger: .manual, now: Date(timeIntervalSince1970: 1_700_000_000))
+        ble.detachTransportForTesting()
+
+        XCTAssertEqual(resolution, .failed(reason: "disconnected"))
+        XCTAssertEqual(confirmation.state, .failed(reason: "disconnected"))
+    }
+
     /// Upstream #1635: alarm acks must never reach the CLIENT_HELLO bond gate, so before the encrypted bond the
     /// burst goes out unacknowledged, exactly as before, and fails rather than waiting for acks that never come.
     func testBeforeTheEncryptedBondTheBurstIsUnacknowledgedAndFails() async throws {
