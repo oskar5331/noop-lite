@@ -18,6 +18,7 @@ extension AppModel {
         live.$lastSyncedAt.dropFirst().removeDuplicates().sink { [weak self] _ in
             self?.refreshAlarms(reason: "sync finished")
         }.store(in: &cancellables)
+        ble.onAlarmWriteOutcome = { [weak self] outcome in self?.alarmWriteEnded(outcome) }
         live.onSmartAlarmFired = { [weak self] in self?.strapAlarmFired() }
         live.onStrapAlarmTriggered = { [weak self] slot in
             guard let self else { return }
@@ -53,8 +54,10 @@ extension AppModel {
     /// Brings the strap in line with the list. Safe to call often: it writes only when the plan changed.
     /// `forceRewrite` writes even when the plan equals what we recorded, because nothing reads the strap back: a
     /// connect re-applies the whole list (upstream #34 / #730). The rewrite guard still holds.
-    func refreshAlarms(reason: String, forceRewrite: Bool = false, now: Date = Date(),
-                       calendar: Calendar = .autoupdatingCurrent) {
+    /// `trigger` says whether the user asked, which decides the confirm buzz.
+    func refreshAlarms(reason: String, forceRewrite: Bool = false, trigger: AlarmWriteTrigger = .background,
+                       now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) {
+        let trigger = alarmWrite.effectiveTrigger(trigger)
         let testActive = AlarmSlotTestPlan.isActive(until: slotTestActiveUntil, now: now)
         // Before planning: a rewrite drops the past slots, and then their one-offs could no longer be matched.
         if !testActive {
@@ -71,18 +74,21 @@ extension AppModel {
                                                    now: now)
         switch decision {
         case .slotTestActive:
+            alarmWrite.dropHeld()
             live.append(log: Self.stamped("Alarm: list not applied, an alarm slot test is running"))
             return
         case .upToDate:
-            break
+            alarmWrite.dropHeld()
         case .blocked(let retryAt):
+            alarmWrite.hold(trigger)
             live.append(log: Self.stamped("Alarm: list change held back, an alarm is ringing or about to; "
                 + "retry at \(Self.logTimeFormatter.string(from: retryAt))"))
         case .notConnected:
+            alarmWrite.dropHeld()   // the write on the next connect is a background one
             live.append(log: Self.stamped("Alarm: list changed, strap not connected"))
         case .write(let planned):
-            writeAlarmSlots(planned, reason: reason, now: now)
             alarmRewritePending = false
+            writeAlarmSlots(planned, reason: reason, trigger: trigger, now: now)
         }
         updateAlarmCompanions(now: now, calendar: calendar)
         scheduleAlarmWake(for: AlarmRefreshDecision.nextWake(decision: decision, loaded: loadedAlarms, ringing: ringing,
@@ -103,10 +109,56 @@ extension AppModel {
         if !expired.isEmpty { live.append(log: Self.stamped("Alarm: \(expired.count) one-off alarm(s) switched off after firing")) }
     }
 
-    private func writeAlarmSlots(_ plan: AlarmSlotPlan, reason: String, now: Date) {
-        ble.loadAlarmSlots(plan)
+    private func writeAlarmSlots(_ plan: AlarmSlotPlan, reason: String, trigger: AlarmWriteTrigger, now: Date) {
+        let batch = ble.loadAlarmSlots(plan)
         loadedAlarms = LoadedAlarms(slots: plan.slots, writtenAt: now)
+        alarmWrite.sent(batch: batch, trigger: trigger, now: now)
+        scheduleAlarmConfirmTimeout()
         live.append(log: Self.stamped("Alarm: wrote \(plan.slots.count) slots (\(reason))"))
+    }
+
+    /// The Alarm page's sync button: rewrites the list and buzzes once the strap confirms it.
+    func syncAlarmsNow() {
+        if !ble.commandChannelReady {
+            live.append(log: Self.stamped("Alarm: manual sync, strap not connected"))
+            alarmWrite.failUnsent(reason: "strap not connected")
+        }
+        refreshAlarms(reason: "manual sync", forceRewrite: true, trigger: .manual)
+    }
+
+    // MARK: - Confirmation
+
+    private func scheduleAlarmConfirmTimeout() {
+        alarmConfirmTimer?.invalidate()
+        alarmConfirmTimer = nil
+        guard let deadline = alarmWrite.pending?.deadline else { return }
+        let timer = Timer(fire: deadline, interval: 0, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, let resolution = self.alarmWrite.timeOut(now: Date()) else { return }
+                self.apply(resolution)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        alarmConfirmTimer = timer
+    }
+
+    private func alarmWriteEnded(_ outcome: AlarmWriteOutcome) {
+        guard let resolution = alarmWrite.resolve(outcome, confirmBuzz: confirmBuzz) else { return }
+        apply(resolution)
+    }
+
+    /// Never rewrites here: a failure can arrive from inside the disconnect handler. The next trigger does it.
+    private func apply(_ resolution: AlarmWriteResolution) {
+        alarmConfirmTimer?.invalidate()
+        alarmConfirmTimer = nil
+        switch resolution {
+        case .confirmed(let count, let buzz):
+            live.append(log: Self.stamped("Alarm: strap confirmed \(count)/\(count) writes"))
+            if buzz { ble.buzzStrap(loops: 1, source: "Alarm") }   // logs its own line
+        case .failed(let reason):
+            if AlarmWriteConfirmation.shouldRewrite(afterFailure: reason) { alarmRewritePending = true }
+            live.append(log: Self.stamped("Alarm: strap did not confirm the alarm writes (\(reason))"))
+        }
     }
 
     /// The "open the app" reminder and the phone backup follow what the strap holds.
@@ -142,9 +194,11 @@ extension AppModel {
         AlarmPlanner.occurrences(of: alarms, after: now, limit: 1, calendar: calendar).first
     }
 
-    /// True when the next alarm is not on the strap (not connected yet, or the list changed offline).
+    /// True when the next alarm is not on the strap (not connected yet, the list changed offline, or the strap
+    /// did not confirm the writes).
     func alarmsNotSet(now: Date, calendar: Calendar = .autoupdatingCurrent) -> Bool {
-        AlarmPlanner.alarmsNotSet(alarms: alarms, loaded: loadedAlarms, now: now, calendar: calendar)
+        AlarmWriteConfirmation.alarmsNotSet(state: alarmWrite.state, alarms: alarms, loaded: loadedAlarms, now: now,
+                                            calendar: calendar)
     }
 
     // MARK: - Editing
@@ -219,7 +273,7 @@ extension AppModel {
 
     private func alarmsEdited() {
         requestAlarmPermissionsOnce()
-        refreshAlarms(reason: "list edited")
+        refreshAlarms(reason: "list edited", trigger: .listEdit)
     }
 
     /// The first saved alarm is the moment the user can tell why we ask.

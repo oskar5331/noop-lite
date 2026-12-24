@@ -50,6 +50,8 @@ final class FakeStrap: StrapTransport {
     private(set) var ackedChunks = 0
     private(set) var written: [[UInt8]] = []
     private(set) var commandNames: [String] = []
+    /// Write type of each entry in `written`.
+    private(set) var writtenWithResponse: [Bool] = []
     /// When set, the session that reaches this chunk index sends only its records, then goes silent.
     var dropDuringChunk: Int?
     /// Called once the strap went silent mid-chunk (the test then detaches, like a lost link).
@@ -80,6 +82,7 @@ final class FakeStrap: StrapTransport {
 
     func writeCommand(_ frame: [UInt8], withResponse: Bool) {
         written.append(frame)
+        writtenWithResponse.append(withResponse)
         let name = parseFrame(frame, family: .whoop5).cmdName ?? "?"
         commandNames.append(name)
         // Answer on a later main-queue turn, like a notification arriving after the write.

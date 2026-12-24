@@ -129,6 +129,11 @@ final class AlarmListLogicTests: XCTestCase {
         XCTAssertFalse(AlarmNotSetReason.strapNotConnected.opensSettings)
         XCTAssertTrue(AlarmNotSetReason.bluetoothOff.opensSettings)
         XCTAssertEqual(AlarmNotSetReason.bluetoothNotAllowed.text, "Bluetooth not allowed")
+        XCTAssertEqual(AlarmNotSetReason.choose(lastSyncError: nil, connected: true, writeFailed: true), .notConfirmed)
+        XCTAssertEqual(AlarmNotSetReason.choose(lastSyncError: nil, connected: false, writeFailed: true), .strapNotConnected)
+        XCTAssertEqual(AlarmNotSetReason.notConfirmed.text, "Not confirmed by the strap")
+        XCTAssertEqual(AlarmNotSetReason.notConfirmed.actionTitle, "Retry")
+        XCTAssertFalse(AlarmNotSetReason.notConfirmed.opensSettings)
     }
 
     // MARK: Transition

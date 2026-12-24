@@ -71,16 +71,23 @@ final class AppModel: ObservableObject {
     @Published var alarms: [StrapAlarm] {
         didSet { alarmBook.saveAlarms(alarms) }
     }
-    /// What the strap holds: recorded when the writes are sent while connected (nothing reads the strap back, so
-    /// they are not acknowledged). Written only by `AppModel+Alarms` and the probes.
+    /// What was last sent to the strap: recorded when the writes go out, confirmed or not (see `alarmWrite`).
+    /// Written only by `AppModel+Alarms` and the probes.
     @Published var loadedAlarms: LoadedAlarms? {
         didSet { alarmBook.saveLoaded(loadedAlarms) }
     }
+    /// Whether the strap acknowledged the last alarm writes. Written only by `AppModel+Alarms`.
+    @Published var alarmWrite: AlarmWriteConfirmation {
+        didSet { if alarmWrite.state != oldValue.state { alarmBook.saveWriteState(alarmWrite.state) } }
+    }
+    /// Fails the pending alarm write after `AlarmWriteConfirmation.confirmTimeoutSeconds`.
+    var alarmConfirmTimer: Timer?
     /// The strap alarm that is ringing now (event 57 arrived live); cleared by `stopRinging()`, or by
     /// `AlarmAftermath.ringing` once its ring window (`AlarmAftermath.ringingWindowSeconds`) is over.
     @Published var ringing: AlarmOccurrence?
-    /// A connect asked for a full rewrite that the ring guard or a dropped link held back; kept until a write
-    /// goes out, so the re-apply isn't lost when the retry finds the plan unchanged.
+    /// A full rewrite is owed: a connect or the sync button asked while the ring guard or a dropped link held it
+    /// back, or the last write was not confirmed. Kept until a write goes out, so the retry isn't lost when it
+    /// finds the plan unchanged.
     var alarmRewritePending = false
     /// What the ring around the heart rate on Now shows.
     @Published var ringTracker: RingTracker {
@@ -204,6 +211,11 @@ final class AppModel: ObservableObject {
         self.alarmBook = book
         alarms = book.loadAlarms()
         loadedAlarms = book.loadLoaded()
+        let restoredWrite = AlarmWriteConfirmation(restoring: book.loadWriteState())
+        alarmWrite = restoredWrite
+        if case .failed(let reason) = restoredWrite.state {
+            alarmRewritePending = AlarmWriteConfirmation.shouldRewrite(afterFailure: reason)
+        }
         reminders = Reminders(center: SystemReminderCenter(log: alarmLog), defaults: d, log: alarmLog)
         let offKey = Self.strapOffReminderKey, delayKey = Self.strapOffDelayKey
         strapOffReminder = StrapOffReminder(center: SystemReminderCenter(log: alarmLog), settings: {

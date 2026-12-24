@@ -983,6 +983,13 @@ public final class BLEManager: NSObject, ObservableObject {
         state.connected && (transport != nil || (peripheral?.state == .connected && cmdCharacteristic != nil))
     }
 
+    // MARK: Alarm write acknowledgements (noop-lite; see AlarmWriteTracker.swift)
+
+    var alarmWrites = AlarmWriteTracker()
+    /// Set only while `loadAlarmSlots` is sending, so those writes count towards its batch.
+    var alarmWriteBatch: UUID?
+    var onAlarmWriteOutcome: ((AlarmWriteOutcome) -> Void)?
+
     // MARK: Transport seam (noop-lite; see StrapTransport.swift)
 
     /// Non-nil only in tests (FakeStrap). Production leaves it nil and writes to the CoreBluetooth peripheral.
@@ -992,10 +999,16 @@ public final class BLEManager: NSObject, ObservableObject {
     /// peripheral's command characteristic. nil when neither can take a write (send() then logs + drops).
     private func commandWriter() -> (([UInt8], CBCharacteristicWriteType) -> Void)? {
         if let transport {
-            return { frame, type in transport.writeCommand(frame, withResponse: type == .withResponse) }
+            return { [weak self] frame, type in
+                self?.trackWrite(acknowledged: type == .withResponse)
+                transport.writeCommand(frame, withResponse: type == .withResponse)
+            }
         }
         guard let p = peripheral, p.state == .connected, let ch = cmdCharacteristic else { return nil }
-        return { frame, type in p.writeValue(Data(frame), for: ch, type: type) }
+        return { [weak self] frame, type in
+            self?.trackWrite(acknowledged: type == .withResponse)
+            p.writeValue(Data(frame), for: ch, type: type)
+        }
     }
 
     /// Test-only: stand a `StrapTransport` in for the radio. Mirrors the state a real connect reaches
@@ -1017,6 +1030,7 @@ public final class BLEManager: NSObject, ObservableObject {
     /// Test-only: the link drops (FakeStrap "disconnect").
     func detachTransportForTesting() {
         transport = nil
+        resetAlarmWrites()
         state.connected = false
         state.bonded = false
         state.encryptedBond = false
@@ -1332,7 +1346,7 @@ public final class BLEManager: NSObject, ObservableObject {
     /// The strap family the user chose to pair. Drives which service we scan for
     /// and which service we discover after connecting. Hydrated from the persisted
     /// pick so restoration/reconnect after a relaunch target the right strap.
-    private var selectedModel: WhoopModel = .persisted
+    private(set) var selectedModel: WhoopModel = .persisted
     private var lastStandardHRLogAt: Date?
     /// Counts unreadable standard heart-rate samples in a row, so a run of them clears the shown heart rate.
     private var heartRateReadability = LiveHeartRateReadability()
@@ -3742,6 +3756,7 @@ public final class BLEManager: NSObject, ObservableObject {
     }
 
     private func resetCharacteristics() {
+        resetAlarmWrites()
         cmdCharacteristic = nil
         cmdNotifyCharacteristic = nil
         eventNotifyCharacteristic = nil
@@ -4176,13 +4191,15 @@ public final class BLEManager: NSObject, ObservableObject {
 
     /// Strap-test probe: arm one 5/MG alarm slot (`id` 1...6) with a chosen haptic pattern. Other
     /// families have no slots, so this logs and returns. The payload encoder owns every cap.
-    func armStrapAlarmSlot(_ id: UInt8, at date: Date, pattern: AlarmHapticPattern, label: String) {
+    func armStrapAlarmSlot(_ id: UInt8, at date: Date, pattern: AlarmHapticPattern, label: String,
+                           acknowledged: Bool = false) {
         guard selectedModel.deviceFamily == .whoop5 else {
             log("Alarm slot \(id): not armed, slots are 5/MG only")
             return
         }
         let wakeMs = Int64((date.timeIntervalSince1970 * 1000).rounded())
-        send(.setAlarmTime, payload: AlarmPayload.setAlarmRev4(wakeEpochMs: wakeMs, alarmId: id, pattern: pattern))
+        send(.setAlarmTime, payload: AlarmPayload.setAlarmRev4(wakeEpochMs: wakeMs, alarmId: id, pattern: pattern),
+             writeType: acknowledged ? .withResponse : .withoutResponse)
         let when = BLEManager.logTimeFormatter.string(from: date)
         log(commandChannelReady
             ? "Alarm slot \(id): armed \(pattern.name) for \(when) (\(label))"
@@ -4217,7 +4234,7 @@ public final class BLEManager: NSObject, ObservableObject {
     }
 
     /// Disarm the currently-armed firmware alarm.
-    func disableStrapAlarm() {
+    func disableStrapAlarm(acknowledged: Bool = false) {
         // #34: clear the "strap keeps rejecting the alarm" streak/warning — it's about an ACTIVE arm being
         // refused, and there's nothing armed to refuse once disarmed.
         UserDefaults.standard.set(0, forKey: "alarm.rejectStreak")
@@ -4233,7 +4250,8 @@ public final class BLEManager: NSObject, ObservableObject {
         disarmPending = !willReach
         if selectedModel.deviceFamily == .whoop5 {
             // 5/MG DISABLE_ALARM is REVISION_2 [0x02, 0xFF]; the rev-1 [0x01] form below is WHOOP4.
-            send(.disableAlarm, payload: AlarmPayload.disableRev2())
+            send(.disableAlarm, payload: AlarmPayload.disableRev2(),
+                 writeType: acknowledged ? .withResponse : .withoutResponse)
             log(willReach ? "Alarm: disarmed (5/MG rev2)"
                           : "Alarm: disarm NOT sent — not connected; will retry on connect (strap may still be armed)")
             return
@@ -5240,6 +5258,7 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
                     log("WHOOP 5/MG: writing CLIENT_HELLO to fd4b0002 with response (to trigger bonding, experimental).")
                     state.pairingHint = nil   // fresh attempt; clear any stale pairing-mode guidance
                     clientHelloWriteAt = Date()   // #1635: a hello is now outstanding
+                    trackWrite(acknowledged: true)
                     peripheral.writeValue(Data(hello), for: c, type: .withResponse)
                 }
                 // The realtime-HR stream is armed POST-bond (in didWriteValueFor / startRealtime) with
@@ -5297,6 +5316,9 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
     public func peripheral(_ peripheral: CBPeripheral,
                            didWriteValueFor characteristic: CBCharacteristic,
                            error: Error?) {
+        if characteristic.uuid == BLEManager.whoop5CmdWriteChar {
+            ingestWriteCompletion(error: error?.localizedDescription)
+        }
         if let error = error {
             log("Confirmed write failed: \(error.localizedDescription)\(BLEManager.bleErrorSuffix(error))")
             // #1635: a failed write owes no ack. Leaving the window open would let the NEXT completion on

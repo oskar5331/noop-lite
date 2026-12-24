@@ -23,6 +23,8 @@ included:
   - App/Sources/App/AlarmSlotTest.swift
   - App/Sources/App/BuzzBlindTest.swift
   - App/Sources/BLE/StrapTransport.swift
+  - App/Sources/BLE/AlarmWriteTracker.swift
+  - AppTests/AlarmWriteTrackerTests.swift
   - App/Sources/BLE/StandardHRPause.swift
   - App/Sources/App/StrapOffReminderPlan.swift
   - App/Sources/App/StrapOffReminder.swift
@@ -60,6 +62,7 @@ included:
   - AppTests/BatteryAlertsTests.swift
   - App/Sources/App/AlarmBook.swift
   - App/Sources/App/AlarmRefresh.swift
+  - App/Sources/App/AlarmWriteConfirmation.swift
   - App/Sources/App/AlarmMirror.swift
   - App/Sources/App/AlarmKitScheduler.swift
   - App/Sources/App/AppModel+Alarms.swift
@@ -69,6 +72,7 @@ included:
   - AppTests/LiveHrModeTests.swift
   - AppTests/AlarmBookTests.swift
   - AppTests/AlarmRefreshTests.swift
+  - AppTests/AlarmWriteConfirmationTests.swift
   - AppTests/AlarmListWriteTests.swift
   - AppTests/AlarmListLogicTests.swift
   - AppTests/RemindersTests.swift
