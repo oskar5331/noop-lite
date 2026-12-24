@@ -119,12 +119,55 @@ enum AlarmReminderText {
 
 extension BLEManager {
     /// Writes the plan to the strap: clear every slot, then arm each planned one. The strap has no per-slot
-    /// clear that is known to work, so a rewrite always starts from DISABLE.
-    func loadAlarmSlots(_ plan: AlarmSlotPlan) {
-        disableStrapAlarm()
+    /// clear that is known to work, so a rewrite always starts from DISABLE. The writes are acknowledged
+    /// (writes were lost unnoticed on a weak link, and the 5.0 sends no reply to SET_ALARM_TIME), and
+    /// `onAlarmWriteOutcome` reports the returned batch once: confirmed or failed.
+    @discardableResult
+    func loadAlarmSlots(_ plan: AlarmSlotPlan) -> UUID {
+        let batch = alarmWrites.beginBatch(expected: 1 + plan.slots.count)   // DISABLE + one SET per slot
+        let blocker = alarmAcknowledgeBlocker
+        let acknowledged = blocker == nil
+        alarmWriteBatch = acknowledged ? batch : nil
+        disableStrapAlarm(acknowledged: acknowledged)
         for slot in plan.slots {
             armStrapAlarmSlot(slot.slotId, at: slot.occurrence.fireAt,
-                              pattern: AlarmPlanner.slotPattern(slot.occurrence), label: "list")
+                              pattern: AlarmPlanner.slotPattern(slot.occurrence), label: "list",
+                              acknowledged: acknowledged)
         }
+        alarmWriteBatch = nil
+        if let blocker {
+            // Next main-actor turn, so the caller holds the batch id before its outcome arrives.
+            Task { @MainActor [weak self] in
+                guard let self, let outcome = self.alarmWrites.fail(batch, reason: blocker) else { return }
+                self.onAlarmWriteOutcome?(outcome)
+            }
+        }
+        return batch
+    }
+
+    /// One ATT write acknowledgement on the 5/MG command characteristic; tests call it in place of CoreBluetooth.
+    func ingestWriteCompletion(error: String?) {
+        if let outcome = alarmWrites.didComplete(error: error) { onAlarmWriteOutcome?(outcome) }
+    }
+
+    /// Every acknowledged 5/MG write owes one completion, so foreign ones are queued too, to keep the order.
+    func trackWrite(acknowledged: Bool) {
+        guard acknowledged, selectedModel.deviceFamily == .whoop5 else { return }
+        alarmWrites.didSend(batch: alarmWriteBatch)
+    }
+
+    /// The link is gone: no further completions will arrive.
+    func resetAlarmWrites() {
+        alarmWrites.reset(reason: "disconnected").forEach { onAlarmWriteOutcome?($0) }
+    }
+
+    /// Why this burst cannot be confirmed, or nil. Until the encrypted bond is proven the writes stay
+    /// unacknowledged: an acknowledged one would complete on the CLIENT_HELLO's characteristic and could
+    /// pass for its ack (upstream #1635).
+    private var alarmAcknowledgeBlocker: String? {
+        if selectedModel.deviceFamily != .whoop5 { return "strap has no alarm slots" }
+        if !commandChannelReady { return "strap not connected" }
+        if !state.encryptedBond { return "strap not fully paired" }
+        return nil
     }
 }

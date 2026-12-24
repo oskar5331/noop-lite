@@ -8,7 +8,17 @@ final class AlarmListWriteTests: XCTestCase {
     // Frame = 8-byte header + [type, seq, cmd] + payload (+ pad), so the payload starts at byte 11.
     private static let payloadStart = 11
 
-    func testTwoAlarmsWriteDisableThenSlotsOneAndTwo() async throws {
+    /// Two one-off alarms, planned from a fixed time.
+    private func twoAlarmPlan() -> AlarmSlotPlan {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC") ?? .current
+        let now = Date(timeIntervalSince1970: 1_700_000_000)   // 2023-11-14 22:13:20 UTC
+        let early = StrapAlarm(minutes: 6 * 60 + 30, weekdays: [], label: "Early")
+        let late = StrapAlarm(minutes: 8 * 60, weekdays: [], label: "Late")
+        return AlarmPlanner.plan(alarms: [late, early], now: now, calendar: utc)
+    }
+
+    private func makeAttachedStrap() async throws -> (BLEManager, FakeStrap) {
         let (store, dir) = try await makeTempStore()
         // bypass: best-effort removal of a temp dir; a leftover costs nothing.
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
@@ -16,19 +26,20 @@ final class AlarmListWriteTests: XCTestCase {
         await ble.attachStore(store)
         let strap = FakeStrap(offload: [])
         strap.attach(to: ble)
+        return (ble, strap)
+    }
 
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = TimeZone(identifier: "UTC") ?? .current
-        let now = Date(timeIntervalSince1970: 1_700_000_000)   // 2023-11-14 22:13:20 UTC
-        let early = StrapAlarm(minutes: 6 * 60 + 30, weekdays: [], label: "Early")
-        let late = StrapAlarm(minutes: 8 * 60, weekdays: [], label: "Late")
-        let plan = AlarmPlanner.plan(alarms: [late, early], now: now, calendar: utc)
+    func testTwoAlarmsWriteDisableThenSlotsOneAndTwo() async throws {
+        let (ble, strap) = try await makeAttachedStrap()
+        let plan = twoAlarmPlan()
         XCTAssertEqual(plan.slots.map(\.slotId), [1, 2])
 
         ble.loadAlarmSlots(plan)
 
         let alarm = zip(strap.commandNames, strap.written).filter { $0.0.contains("ALARM") }
         XCTAssertEqual(alarm.count, 3)
+        let acknowledged = zip(strap.commandNames, strap.writtenWithResponse).filter { $0.0.contains("ALARM") }
+        XCTAssertEqual(acknowledged.map(\.1), [true, true, true])
         XCTAssertTrue(alarm[0].0.contains("DISABLE"))
         let disable = AlarmPayload.disableRev2()
         XCTAssertEqual(Array(alarm[0].1[Self.payloadStart..<(Self.payloadStart + disable.count)]), disable)
@@ -45,5 +56,75 @@ final class AlarmListWriteTests: XCTestCase {
         }
         // 06:30 UTC on 2023-11-15.
         XCTAssertEqual(plan.slots[0].occurrence.fireAt.timeIntervalSince1970, 1_700_029_800)
+    }
+
+    func testEveryAcknowledgementConfirmsTheBurst() async throws {
+        let (ble, _) = try await makeAttachedStrap()
+        var outcomes: [AlarmWriteOutcome] = []
+        ble.onAlarmWriteOutcome = { outcomes.append($0) }
+
+        let batch = ble.loadAlarmSlots(twoAlarmPlan())
+        ble.ingestWriteCompletion(error: nil)
+        ble.ingestWriteCompletion(error: nil)
+        XCTAssertEqual(outcomes, [])
+        ble.ingestWriteCompletion(error: nil)
+
+        XCTAssertEqual(outcomes, [.confirmed(batch: batch, count: 3)])
+    }
+
+    func testOneWriteErrorFailsTheBurst() async throws {
+        let (ble, _) = try await makeAttachedStrap()
+        var outcomes: [AlarmWriteOutcome] = []
+        ble.onAlarmWriteOutcome = { outcomes.append($0) }
+
+        let batch = ble.loadAlarmSlots(twoAlarmPlan())
+        ble.ingestWriteCompletion(error: nil)
+        ble.ingestWriteCompletion(error: "lost")
+        ble.ingestWriteCompletion(error: nil)
+
+        XCTAssertEqual(outcomes, [.failed(batch: batch, reason: "lost")])
+    }
+
+    func testDisconnectMidBurstFailsIt() async throws {
+        let (ble, _) = try await makeAttachedStrap()
+        var outcomes: [AlarmWriteOutcome] = []
+        ble.onAlarmWriteOutcome = { outcomes.append($0) }
+
+        let batch = ble.loadAlarmSlots(twoAlarmPlan())
+        ble.detachTransportForTesting()
+
+        XCTAssertEqual(outcomes, [.failed(batch: batch, reason: "disconnected")])
+    }
+
+    func testNotConnectedFailsTheBurstWithoutWaiting() async throws {
+        let (ble, strap) = try await makeAttachedStrap()
+        ble.detachTransportForTesting()
+        var outcomes: [AlarmWriteOutcome] = []
+        ble.onAlarmWriteOutcome = { outcomes.append($0) }
+
+        let batch = ble.loadAlarmSlots(twoAlarmPlan())
+        let reported = await waitUntil { !outcomes.isEmpty }
+
+        XCTAssertTrue(reported)
+        XCTAssertEqual(outcomes, [.failed(batch: batch, reason: "strap not connected")])
+        XCTAssertTrue(strap.written.isEmpty)
+    }
+
+    /// Upstream #1635: alarm acks must never reach the CLIENT_HELLO bond gate, so before the encrypted bond the
+    /// burst goes out unacknowledged, exactly as before, and fails rather than waiting for acks that never come.
+    func testBeforeTheEncryptedBondTheBurstIsUnacknowledgedAndFails() async throws {
+        let (ble, strap) = try await makeAttachedStrap()
+        ble.state.encryptedBond = false
+        var outcomes: [AlarmWriteOutcome] = []
+        ble.onAlarmWriteOutcome = { outcomes.append($0) }
+
+        let batch = ble.loadAlarmSlots(twoAlarmPlan())
+        let reported = await waitUntil { !outcomes.isEmpty }
+
+        let alarmWrites = zip(strap.commandNames, strap.writtenWithResponse).filter { $0.0.contains("ALARM") }
+        XCTAssertEqual(alarmWrites.count, 3)
+        XCTAssertEqual(alarmWrites.map(\.1), [false, false, false])
+        XCTAssertTrue(reported)
+        XCTAssertEqual(outcomes, [.failed(batch: batch, reason: "strap not fully paired")])
     }
 }
