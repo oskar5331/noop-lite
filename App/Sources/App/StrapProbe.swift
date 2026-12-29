@@ -62,6 +62,13 @@ extension AppModel {
         loadedAlarms = nil   // a reboot may clear the slots; the next refresh loads the list again
     }
 
+    /// Checks that the app pairs again by itself. Sends nothing to the strap.
+    func probeSimulateLostPairing() {
+        let started = ble.simulateLostPairing()
+        live.append(log: Self.stamped("Probe: simulate lost pairing "
+            + (started ? "started, first check within a minute" : "skipped (needs a paired strap and no running sync)")))
+    }
+
     func probeReadAlarm() {
         live.append(log: Self.stamped("Probe: alarm readback requested"))
         ble.getStrapAlarm()

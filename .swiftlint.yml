@@ -24,6 +24,8 @@ included:
   - App/Sources/App/BuzzBlindTest.swift
   - App/Sources/BLE/StrapTransport.swift
   - App/Sources/BLE/AlarmWriteTracker.swift
+  - App/Sources/BLE/PairingRetry.swift
+  - AppTests/PairingRetryTests.swift
   - AppTests/AlarmWriteTrackerTests.swift
   - App/Sources/BLE/StandardHRPause.swift
   - App/Sources/App/StrapOffReminderPlan.swift
