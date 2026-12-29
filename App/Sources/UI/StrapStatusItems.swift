@@ -32,7 +32,7 @@ struct StrapStatusItems: View {
 
 extension StrapLinkStatus.Tone {
     /// The dot colour for this status, the same on every screen.
-    func color(in theme: ThemePalette) -> Color {
+    func color(in theme: Theme) -> Color {
         switch self {
         case .good: return theme.accent
         case .limited: return theme.warning

@@ -3987,7 +3987,9 @@ public final class BLEManager: NSObject, ObservableObject {
         // Publish it so an MG-only capability can gate on attested hardware. Still diagnostic for every
         // existing consumer — nothing about framing or decode reads this.
         state.whoop5Variant = variant.label
-        state.noteStrapModel(family: selectedModel.deviceFamily, variant: variant)
+        if let id = peripheral?.identifier {
+            state.noteStrapModel(strapId: id, family: selectedModel.deviceFamily, variant: variant)
+        }
         reconcileModelFromAttestation(variant)
         adoptWhoopSerialIdentity()
     }
@@ -5175,10 +5177,10 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
         // once here rather than inside the loop so a strap exposing both services can't thrash the pref.
         if services.contains(where: { $0.uuid == BLEManager.whoop5Service }) {
             persistSelectedModel(.whoop5mg)
-            state.noteStrapModel(family: .whoop5, variant: .unknown)
+            state.noteStrapModel(strapId: peripheral.identifier, family: .whoop5, variant: .unknown)
         } else if services.contains(where: { $0.uuid == BLEManager.customService }) {
             persistSelectedModel(.whoop4)
-            state.noteStrapModel(family: .whoop4, variant: .unknown)
+            state.noteStrapModel(strapId: peripheral.identifier, family: .whoop4, variant: .unknown)
         }
         for s in services {
             switch s.uuid {
@@ -5916,6 +5918,11 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
             let v = String(decoding: bytes, as: UTF8.self)
                 .trimmingCharacters(in: CharacterSet(charactersIn: "\0").union(.whitespacesAndNewlines))
             if !v.isEmpty { log("DIS: \(uuid.uuidString) = \(v)") }
+            // Settings names the model, and some MGs identify themselves only here (upstream #520).
+            if uuid == BLEManager.disModelNumberChar, let id = peripheral?.identifier {
+                state.noteStrapModel(strapId: id, family: selectedModel.deviceFamily,
+                                     variant: Whoop5Variant.from(serial: nil, modelNumber: v))
+            }
         case BLEManager.dataNotifyChar,
              BLEManager.cmdNotifyChar,
              BLEManager.eventNotifyChar:

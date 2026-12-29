@@ -76,6 +76,15 @@ final class StrapLinkStatusTests: XCTestCase {
         XCTAssertNil(live.pairingWindowTask)
     }
 
+    @MainActor
+    func testUnpairedLinkBecomesHrOnlyWhenTheWindowEnds() async {
+        let live = LiveState()
+        live.connected = true
+        live.restartPairingWindow(seconds: 0)
+        await live.pairingWindowTask?.value
+        XCTAssertEqual(live.linkStatus, .hrOnly)
+    }
+
     // MARK: Model name
 
     func testModelNameFollowsTheStrap() {
@@ -94,9 +103,12 @@ final class StrapLinkStatusTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
         defer { defaults.removePersistentDomain(forName: suite) }
         let live = LiveState()
-        live.noteStrapModel(family: .whoop5, variant: .fiveZero, defaults: defaults)
-        live.noteStrapModel(family: .whoop5, variant: .unknown, defaults: defaults)
+        let mine = UUID()
+        live.noteStrapModel(strapId: mine, family: .whoop5, variant: .fiveZero, defaults: defaults)
+        live.noteStrapModel(strapId: mine, family: .whoop5, variant: .unknown, defaults: defaults)
         XCTAssertEqual(live.strapModelName, "WHOOP 5.0")
         XCTAssertEqual(defaults.string(forKey: StrapModelName.storageKey), "WHOOP 5.0")
+        live.noteStrapModel(strapId: UUID(), family: .whoop5, variant: .unknown, defaults: defaults)
+        XCTAssertEqual(live.strapModelName, "WHOOP 5.0 / MG", "another strap must not inherit the name")
     }
 }

@@ -29,8 +29,6 @@ struct StrapTestView: View {
 
     // MARK: Status
 
-    private var ready: Bool { live.connected && live.encryptedBond }
-
     private var statusCard: some View {
         HStack(spacing: ThemeSpace.s3) {
             Circle()

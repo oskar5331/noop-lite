@@ -9,14 +9,14 @@ extension LiveState {
     }
 
     /// Restarts the pairing window on every link change; a new link gets the full window again.
-    func restartPairingWindow() {
+    func restartPairingWindow(seconds: TimeInterval = StrapLinkStatus.pairingWindowSeconds) {
         pairingWindowTask?.cancel()
         pairingWindowTask = nil
         pairingWindowOver = false
         guard connected else { return }
         pairingWindowTask = Task { [weak self] in
             do {
-                try await Task.sleep(for: .seconds(StrapLinkStatus.pairingWindowSeconds))
+                try await Task.sleep(for: .seconds(seconds))
             } catch {
                 return   // cancelled: the link changed and a newer window (or none) took over
             }
@@ -25,9 +25,11 @@ extension LiveState {
     }
 
     /// The connected strap told us what it is: its Bluetooth service first, its own identity a moment later.
-    func noteStrapModel(family: DeviceFamily, variant: Whoop5Variant, defaults: UserDefaults = .standard) {
+    func noteStrapModel(strapId: UUID, family: DeviceFamily, variant: Whoop5Variant, defaults: UserDefaults = .standard) {
+        let sameStrap = defaults.string(forKey: StrapModelName.strapIdKey) == strapId.uuidString
         let name = StrapModelName.name(family: family, variant: variant,
-                                       remembered: defaults.string(forKey: StrapModelName.storageKey))
+                                       remembered: sameStrap ? defaults.string(forKey: StrapModelName.storageKey) : nil)
+        defaults.set(strapId.uuidString, forKey: StrapModelName.strapIdKey)
         defaults.set(name, forKey: StrapModelName.storageKey)
         if strapModelName != name { strapModelName = name }
     }
