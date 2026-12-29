@@ -76,6 +76,7 @@ final class BackgroundSync {
 
     func appBecameActive() {
         wake(.foreground)
+        ble.pairingRetrier.check()
         // No time limit in the foreground; a held assertion would only count against the next one.
         endOffloadTask(reason: "app active")
     }
@@ -87,6 +88,10 @@ final class BackgroundSync {
     }
 
     // MARK: - Background app refresh
+
+    /// A signal reading plus an acknowledged handshake takes under a second in the field logs; iOS grants
+    /// a refresh about 30 s.
+    private static let pairingCheckHoldSeconds = 5
 
     private func submitRefresh() {
         #if canImport(BackgroundTasks)
@@ -114,6 +119,17 @@ final class BackgroundSync {
                                                 backfilling: live.backfilling,
                                                 reconnectPaused: ble.reconnectPausedForBondLoop)
         log("BGRefresh: granted, plan=\(plan.rawValue)")
+        if ble.pairingRetrier.check() {
+            // Stay awake for the signal reading and the handshake; an unpaired strap has nothing to sync yet.
+            Task { @MainActor [weak self] in
+                // bypass: only cancellation throws, and then finishing early is right.
+                try? await Task.sleep(for: .seconds(Self.pairingCheckHoldSeconds))
+                // The sleep can outlive this refresh when iOS suspends the app; leave a newer one alone.
+                guard let self, self.refreshTask === task else { return }
+                self.completeRefresh(success: true, reason: "checked pairing")
+            }
+            return
+        }
         switch plan {
         case .startOffload:
             // .periodic keeps BackfillPolicy's empty-streak backoff and clock guard: a refresh replaces the

@@ -990,6 +990,62 @@ public final class BLEManager: NSObject, ObservableObject {
     var alarmWriteBatch: UUID?
     var onAlarmWriteOutcome: ((AlarmWriteOutcome) -> Void)?
 
+    // MARK: Pairing retry (noop-lite; see PairingRetry.swift)
+
+    private(set) lazy var pairingRetrier: PairingRetrier = {
+        let retrier = PairingRetrier()
+        retrier.unpairedStrapId = { [weak self] in self?.unpairedStrapId }
+        retrier.readSignal = { [weak self] in self?.peripheral?.readRSSI() }
+        retrier.sendHello = { [weak self] in self?.sendPairingRetryHello() ?? false }
+        retrier.log = { [weak self] in self?.log($0) }
+        return retrier
+    }()
+
+    /// Keyed on `encryptedBond`, not `didBond`: a relaunch can leave `didBond` true on a link that never
+    /// ran the handshake.
+    private var unpairedStrapId: String? {
+        // Not during a sync: its acknowledged writes could pass for the hello's ack.
+        guard selectedModel.deviceFamily == .whoop5, state.connected, !state.encryptedBond, !backfilling,
+              clientHelloWriteAt == nil, commandWriter() != nil else { return nil }
+        return pairingStrapId
+    }
+
+    /// The link under a simulated loss is still paired, so the motion stop must still go out on it: the
+    /// 100 Hz stream would otherwise keep draining the strap after the app closes.
+    private var pairingLossSimulated = false
+
+    private var pairingStrapId: String { peripheral?.identifier.uuidString ?? "no-peripheral" }
+
+    /// The same acknowledged CLIENT_HELLO a connect writes; its ack runs the normal post-bond path.
+    private func sendPairingRetryHello() -> Bool {
+        guard let hello = selectedModel.deviceFamily.clientHello, let writeFrame = commandWriter() else { return false }
+        // Any acknowledged write (a workout buzz) starts the once-per-link session even while unpaired; without
+        // this reset the real ack would skip it, and the alarms would not be written again.
+        whoop5SessionStarted = false
+        connectSettledSignaled = false
+        clientHelloWriteAt = Date()
+        writeFrame(hello, .withResponse)
+        return true
+    }
+
+    /// Strap test: put this link in the state a lost pairing leaves behind. Only app state changes, nothing
+    /// is sent. The first check waits for the timer, so there is time to walk away or close the app.
+    func simulateLostPairing() -> Bool {
+        guard selectedModel.deviceFamily == .whoop5, state.connected, state.encryptedBond, !backfilling else { return false }
+        HelloSuppressionStore.setSuppressed(peripheral?.identifier.uuidString, true)
+        pairingLossSimulated = true
+        didBond = false
+        state.encryptedBond = false
+        whoop5SessionStarted = false
+        connectHandshakeDone = false
+        state.historyReady = false
+        connectSettledSignaled = false
+        state.pairingHint = PairingRetryPolicy.hint
+        pairingRetrier.forget(strapId: pairingStrapId)
+        pairingRetrier.start(checkNow: false)
+        return true
+    }
+
     // MARK: Transport seam (noop-lite; see StrapTransport.swift)
 
     /// Non-nil only in tests (FakeStrap). Production leaves it nil and writes to the CoreBluetooth peripheral.
@@ -1871,6 +1927,7 @@ public final class BLEManager: NSObject, ObservableObject {
         // re-add and leaving a stale key behind for a strap the user removed. Re-latching costs the same
         // five refusals it always did, so a strap that genuinely cannot bond is no worse off.
         HelloSuppressionStore.setSuppressed(releasedUUID, false)
+        if let releasedUUID { pairingRetrier.forget(strapId: releasedUUID) }
         bondGiveUp.reset()
         autoReconnectPausedForBondLoop = false
         bondLoopPausedAt = nil
@@ -3349,7 +3406,7 @@ public final class BLEManager: NSObject, ObservableObject {
         liveMotionRawStarted = false
         liveMotionStoppedAt = Date()
         state.clearMotion()
-        guard wasArmed, state.connected, didBond else { return }
+        guard wasArmed, state.connected, didBond || pairingLossSimulated else { return }
         if rawStarted { send(.stopRawData, payload: [0x01], writeType: .withResponse) }
         send(.toggleIMUMode, payload: [0x01, 0x00], writeType: .withResponse)
         log("Live motion: IMU stream stopped (\(rawStarted ? "82 + " : "")106 [1,0])")
@@ -4658,6 +4715,10 @@ extension BLEManager: @preconcurrency CBCentralManagerDelegate {
         // an ordinary `didConnect` publish must always read false (only the deliberate post-bond #52
         // handoff republish carries it true), so this clear has to precede the publish, not follow it.
         state.encryptedBond = false   // re-proved per connection at the genuine-bond site (#69)
+        // noop-lite: a Bluetooth reset can start a link without ending the last one; its retry is dead.
+        pairingLossSimulated = false
+        if pairingRetrier.attemptInFlight { clientHelloWriteAt = nil }
+        pairingRetrier.linkEnded()
         // Multi-WHOOP: publish the strap's stable BLE identity so the app can persist it onto the active
         // registry device (it observes this and calls registry.setPeripheralId). Additive observation
         // only — BLEManager stays decoupled from the store and the connect flow below is unchanged.
@@ -4765,7 +4826,7 @@ extension BLEManager: @preconcurrency CBCentralManagerDelegate {
         // unreachable while `giveUpSuppressesHello` is `!authRefusal`, and is kept because the Kotlin twin
         // keeps it: if that rule ever changes, both platforms must change behaviour together.
         if suppress {
-            state.pairingHint = BondRefusalGiveUp.helloSuppressedHint()
+            state.pairingHint = PairingRetryPolicy.hint
         } else if authRefusal {
             state.pairingHint = BondRefusalGiveUp.pausedHint()
         } else {
@@ -4894,10 +4955,12 @@ extension BLEManager: @preconcurrency CBCentralManagerDelegate {
         if countsAsBondRefusal(isAuthRefusalStatus: false,
                                helloUnacked: clientHelloWriteAt != nil,
                                alreadyBonded: didBond,
-                               family: selectedModel.deviceFamily) {
+                               family: selectedModel.deviceFamily),
+           !pairingRetrier.attemptInFlight {   // a spaced retry has its own wait; it must not pause reconnect
             recordWhoop5BondRefusal(authRefusal: false,
                                     peripheralUUID: peripheral.identifier.uuidString)
         }
+        pairingRetrier.linkEnded()
         didBond = false
         clientHelloWriteAt = nil   // #1635: no hello survives the link that carried it
         whoop5RealtimeArmed = false
@@ -5071,8 +5134,11 @@ extension BLEManager: @preconcurrency CBCentralManagerDelegate {
         configureCollectorFamily()
         // Collection only runs post-bond, so a restored link was already bonded;
         // seed those flags now. `didWriteValueFor` won't re-fire on its own.
+        // noop-lite: except when the hello is switched off for this strap (see PairingRetryPolicy).
+        let restoredPaired = PairingRetryPolicy.restoredLinkIsPaired(
+            helloSuppressed: HelloSuppressionStore.suppressed(p.identifier.uuidString))
         state.bonded = true
-        didBond = true
+        didBond = restoredPaired
         // #613: didConnect never fires for an ALREADY-connected restored peripheral, so publish the strap
         // identity HERE — BEFORE encryptedBond flips true — so SourceCoordinator sees the ordinary
         // (encryptedBond == false) identity semantics `didConnect` uses (adopt-if-unknown / never clobber a
@@ -5080,8 +5146,8 @@ extension BLEManager: @preconcurrency CBCentralManagerDelegate {
         // connectedPeripheralUUID stays nil the whole session: no identity to SourceCoordinator, and the
         // alarm diagnostics read "strap not connected" though the link is up.
         if p.state == .connected { connectedPeripheralUUID = p.identifier.uuidString }
-        state.encryptedBond = true   // a restored link was genuinely encrypted-bonded before (#69)
-        noteGenuineBond(of: p)   // #52: a restored link was genuinely bonded; eligible as a re-adopt target
+        state.encryptedBond = restoredPaired   // a restored link was genuinely encrypted-bonded before (#69)
+        if restoredPaired { noteGenuineBond(of: p) }   // #52: a restored link was genuinely bonded; eligible as a re-adopt target
         // clockRef is nil in the fresh process after restore, so we must re-request it.
         // Reset the flag so the post-restore didWriteValueFor issues exactly one getClock.
         clockRequested = false
@@ -5153,6 +5219,7 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
         let stale = peripheral !== self.peripheral
         log("Signal: RSSI \(rssi) dBm" + (stale ? " (from a link that has already ended)" : ""))
         guard !stale else { return }
+        defer { pairingRetrier.signalRead(rssi) }
         lastRssiDbm = rssi
         lastRssiAt = DispatchTime.now()
         // #2397: fold into the per-link shape. AFTER the stale guard, for the same reason the stash is:
@@ -5248,12 +5315,13 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
                     // it invites the hammering this suppression exists to stop. Mirrors the user-facing
                     // hint, which lost the same ending.
                     log("WHOOP 5/MG: CLIENT_HELLO suppressed for this strap - it was never acknowledged and the write is what drops the link. Staying on live HR (not fully paired). Some straps have paired again after being put in pairing mode (tap until the LEDs flash blue) (#1635).")
-                    state.pairingHint = BondRefusalGiveUp.helloSuppressedHint()
+                    state.pairingHint = PairingRetryPolicy.hint
                     // The unbonded DIS attempt rides HERE and nowhere else: this is the only 5/MG state
                     // known to be stable - the handshake is off and the link is holding - and it is now
                     // PERMANENT rather than transient, so without it a suppressed strap never learns its
                     // firmware or whether it is an MG at all (#490).
                     scheduleUnbondedDisRead()
+                    pairingRetrier.start()
                 } else if let hello = selectedModel.deviceFamily.clientHello {
                     // CONTRIBUTOR FIX (issue #17 — diagnosed from the logs, unverified on hardware here):
                     // write CLIENT_HELLO with .withResponse so CoreBluetooth runs just-works bonding when
@@ -5331,6 +5399,7 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
             // #1635: a failed write owes no ack. Leaving the window open would let the NEXT completion on
             // fd4b0002 — DISABLE_ALARM and every other puffin command share it — satisfy both halves of
             // the bond gate below and declare a bond the strap never granted, which is the whole bug.
+            let failedHello = characteristic.uuid == BLEManager.whoop5CmdWriteChar && clientHelloWriteAt != nil
             if characteristic.uuid == BLEManager.whoop5CmdWriteChar { clientHelloWriteAt = nil }
             // #78 hole-1: classify by ATT code first (locale-proof), English string fallback second.
             // This one change repairs the pairing hint (streak>=2), the #747 give-up (5) AND the #52
@@ -5340,7 +5409,11 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
             // still bonded to the official WHOOP app, so the CLIENT_HELLO .withResponse write fails with
             // "Encryption/Authentication is insufficient" and the link never authenticates. Surface
             // actionable pairing-mode guidance instead of failing silently (issue #17).
-            if selectedModel.deviceFamily == .whoop5, !didBond, insufficient {
+            let refusedRetry = pairingRetrier.attemptInFlight   // spaced by its own wait, not the give-up
+            if failedHello, !state.encryptedBond, insufficient || refusedRetry {
+                pairingRetrier.refused(strapId: peripheral.identifier.uuidString)
+            }
+            if selectedModel.deviceFamily == .whoop5, !didBond, insufficient, !refusedRetry {
                 bondRefusalStreak += 1
                 // #78: surface the pairing-mode guidance once refusals are PERSISTENT — the strap is
                 // genuinely refusing the encrypted bond (held by the official WHOOP app, or iOS holds a
@@ -5467,6 +5540,10 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
                 }
             case .alreadyProven, .notAnAck:
                 break
+            }
+            if state.encryptedBond {
+                pairingLossSimulated = false
+                pairingRetrier.paired(strapId: peripheral.identifier.uuidString)
             }
             for c in whoop5NotifyCharacteristics where !c.isNotifying || restoreNeedsResubscribe {
                 requestNotify(c, on: peripheral, reason: "post-bond puffin")   // #613: force re-arm on restore

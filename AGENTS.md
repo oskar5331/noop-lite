@@ -23,6 +23,7 @@ what the docs can't (alarm wake, double-tap, buzz counts). It may only send comm
 allowlist already admits (plus REBOOT_STRAP 29, upstream's 5.0-confirmed Restart, added
 for clearing a stuck buzz), must log every action as a `Probe:` line, and never writes device config.
 Add a probe action only when the owner asks for that specific check.
+Its "Simulate lost pairing" button changes app state only and sends nothing.
 Its Buzz patterns page (`UI/BuzzPatternsPage.swift`, `BuzzPattern` in WhoopProtocol, `App/BuzzBlindTest.swift`) holds
 candidate message patterns only; no feature uses them until the owner has picked them on the strap.
 For the owner's Shortcuts check (can an automation start a Live Activity while the app is suspended or
@@ -81,6 +82,8 @@ and the more it must be covered by a `swift test` that needs no app, strap or Co
     `StrapOffReminder` (strap off the wrist for N min, not while charging; banked wrist events from history
     catch up a missed live one) and `App/BatteryAlerts` over upstream's `BatteryAlertPolicy` (charged / low).
     Bluetooth turned off ends the link through the disconnect path (`BLE/RadioOffLink`).
+  - Lost pairing: when upstream's give-up switches the CLIENT_HELLO off (`BLE/HelloSuppression`),
+    `BLE/PairingRetry` sends it again once the signal is -80 dBm or better, waiting 15 min / 1 h / 6 h between tries.
   - Alarms: `App/AppModel+Alarms`, `AlarmRefresh`, `AlarmBook`, `Reminders`, `AlarmMirror` (phone backup ring)
     and `AlarmListLogic` (pure screen logic) in `App/`; screens in `UI/Alarm/`.
   - `Data/` — `Repository` (per-night reads + CSV/JSON export), `NightMetrics` (pure sleep / resting

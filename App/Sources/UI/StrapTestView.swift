@@ -15,6 +15,7 @@ struct StrapTestView: View {
             AlarmTestBanner(onPage: false)
             testsSection
             toolsSection
+            pairingSection
             eventsSection
         }
         .groupedList()
@@ -94,6 +95,21 @@ struct StrapTestView: View {
             RebootRow(detail: "Stops a buzz that won't end")
         } header: {
             GroupHeader("Tools")
+        }
+        .groupedRows()
+    }
+
+    // MARK: Pairing
+
+    private var pairingSection: some View {
+        Section {
+            DetailRow("Simulate lost pairing", detail: "The app should pair again by itself within a minute") {
+                Button("Start") { model.probeSimulateLostPairing() }
+                    .buttonStyle(.pill(.plain))
+                    .disabled(!ready || live.backfilling)
+            }
+        } header: {
+            GroupHeader("Pairing")
         }
         .groupedRows()
     }
