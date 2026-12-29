@@ -55,7 +55,7 @@ struct SettingsView: View {
 
     private var strapSection: some View {
         Section {
-            ValueRow(label: live.advertisingName ?? "WHOOP 5.0", value: live.connected ? "Connected" : "Not connected")
+            ValueRow(label: live.strapModelName, value: live.linkStatus.text)
             if let pct = live.batteryPct {
                 ValueRow(label: "Strap battery",
                          value: "\(Int(pct.rounded()))%" + (live.charging == true ? " · charging" : ""))

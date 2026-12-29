@@ -172,8 +172,6 @@ final class GlanceLogicTests: XCTestCase {
         XCTAssertEqual(GlanceText.ago(100_000 - 2 * 3_600, now: now), "2 h ago")
         XCTAssertEqual(GlanceText.ago(100_000 - 3 * 86_400, now: now), "3 d ago")
         XCTAssertEqual(GlanceText.ago(100_000 + 50, now: now), "just now")
-        XCTAssertEqual(GlanceText.link(connected: true, encryptedBond: true), "Connected")
-        XCTAssertEqual(GlanceText.link(connected: false, encryptedBond: true), "Not connected")
         XCTAssertEqual(GlanceText.packPercent(48.6), "49%")
         XCTAssertNil(GlanceText.packPercent(nil))
     }

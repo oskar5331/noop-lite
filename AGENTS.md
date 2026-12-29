@@ -91,7 +91,7 @@ and the more it must be covered by a `swift test` that needs no app, strap or Co
     motion) a sheet behind the pulse button on Now. Look and feel come from the "noop-lite CVI" design
     system: `UI/Theme/` (tokens, see the Theme rule below) and the 11 CVI components in `UI/Components/`
     (StatusLine, TrackerRing, Tile, GroupedList, Toggle, SegmentedControl, Button, DayChips, PageDots,
-    ResultChip, EventLog). Pure screen logic (ring progress, alarm days, 7-night series, Live ranges,
+    ResultChip, EventLog). The strap status words come from `App/StrapLinkStatus.swift` only (`LiveState.linkStatus`). Pure screen logic (ring progress, alarm days, 7-night series, Live ranges,
     appearance) is in `App/GlanceLogic.swift`, tested by `AppTests/GlanceLogicTests`. The Live graph's
     data path (`LiveState.hrSession` 1 Hz session buffer → `Data/LivePlot.swift` axes and smoothing →
     `Data/SqueezeAxis.swift` for the Squeezed range) is tested by `AppTests/SqueezeAxisTests`.

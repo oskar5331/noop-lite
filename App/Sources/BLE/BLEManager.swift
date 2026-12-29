@@ -3987,6 +3987,9 @@ public final class BLEManager: NSObject, ObservableObject {
         // Publish it so an MG-only capability can gate on attested hardware. Still diagnostic for every
         // existing consumer — nothing about framing or decode reads this.
         state.whoop5Variant = variant.label
+        if let id = peripheral?.identifier {
+            state.noteStrapModel(strapId: id, family: selectedModel.deviceFamily, variant: variant)
+        }
         reconcileModelFromAttestation(variant)
         adoptWhoopSerialIdentity()
     }
@@ -4462,6 +4465,7 @@ extension BLEManager: @preconcurrency CBCentralManagerDelegate {
         state.lastSyncError = "noop-lite isn't allowed to use Bluetooth. Open iPhone Settings → noop-lite → Bluetooth — if it's already on, toggle it off and back on, then quit and reopen NOOP."
         #endif
         log("Bluetooth permission not granted (unauthorized) — cannot scan or connect")
+        state.bluetoothNotAllowed = true
         radioStateErrorShown = true
     }
 
@@ -4490,7 +4494,7 @@ extension BLEManager: @preconcurrency CBCentralManagerDelegate {
         // or its own banner-worthy case (poweredOff handles itself below).
         unauthorizedSettleWork?.cancel()
         unauthorizedSettleWork = nil
-        if central.state == .poweredOn { state.bluetoothOff = false }
+        if central.state == .poweredOn { state.bluetoothOff = false; state.bluetoothNotAllowed = false }
         guard central.state == .poweredOn else {
             // #280: a non-poweredOn radio state used to be a SILENT return — the strap log showed only
             // "Central state: 3" and the UI just read "not connected", so a user whose Mac had denied NOOP
@@ -4526,6 +4530,7 @@ extension BLEManager: @preconcurrency CBCentralManagerDelegate {
                 log("Bluetooth is off — cannot scan or connect")
                 radioStateErrorShown = true
                 state.bluetoothOff = true
+                state.bluetoothNotAllowed = false
                 // noop-lite: iOS sends no disconnect for this link; end it the normal way (`RadioOffLink`).
                 if RadioOffLink.mustEndLink(radioOff: true, connected: state.connected, peripheralKnown: peripheral != nil),
                    let p = peripheral {
@@ -5172,8 +5177,10 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
         // once here rather than inside the loop so a strap exposing both services can't thrash the pref.
         if services.contains(where: { $0.uuid == BLEManager.whoop5Service }) {
             persistSelectedModel(.whoop5mg)
+            state.noteStrapModel(strapId: peripheral.identifier, family: .whoop5, variant: .unknown)
         } else if services.contains(where: { $0.uuid == BLEManager.customService }) {
             persistSelectedModel(.whoop4)
+            state.noteStrapModel(strapId: peripheral.identifier, family: .whoop4, variant: .unknown)
         }
         for s in services {
             switch s.uuid {
@@ -5911,6 +5918,11 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
             let v = String(decoding: bytes, as: UTF8.self)
                 .trimmingCharacters(in: CharacterSet(charactersIn: "\0").union(.whitespacesAndNewlines))
             if !v.isEmpty { log("DIS: \(uuid.uuidString) = \(v)") }
+            // Settings names the model, and some MGs identify themselves only here (upstream #520).
+            if uuid == BLEManager.disModelNumberChar, let id = peripheral?.identifier {
+                state.noteStrapModel(strapId: id, family: selectedModel.deviceFamily,
+                                     variant: Whoop5Variant.from(serial: nil, modelNumber: v))
+            }
         case BLEManager.dataNotifyChar,
              BLEManager.cmdNotifyChar,
              BLEManager.eventNotifyChar:

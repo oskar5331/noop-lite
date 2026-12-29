@@ -29,16 +29,14 @@ struct StrapTestView: View {
 
     // MARK: Status
 
-    private var ready: Bool { live.connected && live.encryptedBond }
-
     private var statusCard: some View {
         HStack(spacing: ThemeSpace.s3) {
             Circle()
-                .fill(ready ? theme.success : theme.warning)
+                .fill(live.linkStatus.tone.color(in: theme))
                 .frame(width: ComponentMetrics.statusCardDot, height: ComponentMetrics.statusCardDot)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: ThemeSpace.s1 / 2) {
-                Text(live.connectionStatusLabel).textStyle(ThemeType.body.semibold).foregroundStyle(theme.ink)
+                Text(live.linkStatus.text).textStyle(ThemeType.body.semibold).foregroundStyle(theme.ink)
                 Text(live.lastEvent.map { "Last event: \($0)" } ?? "No strap event yet")
                     .textStyle(ThemeType.footnote.regular).foregroundStyle(theme.inkMuted)
             }

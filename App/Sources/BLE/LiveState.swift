@@ -9,7 +9,9 @@ import WhoopStore
 /// `@MainActor` so SwiftUI views observe it safely; mutators are called on the main queue.
 @MainActor
 public final class LiveState: ObservableObject {
-    @Published public var connected: Bool = false
+    @Published public var connected: Bool = false {
+        didSet { if connected != oldValue { restartPairingWindow() } }
+    }
     // NOTE: do NOT auto-clear `pairingHint` when `bonded` flips true. On a 5/MG, `bonded` is also set by
     // the live-HR shortcut (BLEManager — HR over the unbonded standard profile), so clearing the hint
     // there hides the still-accurate "free the strap" guidance from users who are streaming HR but never
@@ -411,34 +413,17 @@ public final class LiveState: ObservableObject {
     /// same way; this brings the platforms level.
     @Published public private(set) var logRevision: UInt64 = 0
 
-    // MARK: - Connection status (single source of truth, #266)
+    // MARK: - Connection status (noop-lite: `linkStatus` in LiveState+LinkStatus.swift)
 
-    /// Short connection-status label shared by the sidebar footer (RootView) and the Settings strap
-    /// card, so the two can't disagree the way they did in #266 (sidebar "Connecting…" vs Settings
-    /// "Connected" for the same connected-but-unbonded 5/MG link). Once the link is up and HR is
-    /// flowing — even over the unbonded standard profile — this reads "Connected", never "Connecting…".
-    ///
-    /// "Bonded" means [encryptedBond], never [bonded]. The 5/MG live-HR shortcut (#69) sets `bonded` while
-    /// HR streams over the OPEN profile with no pairing at all, so keying the green bonded state off it
-    /// told a strap with no encrypted pairing that it had one — and the encrypted bond is exactly what
-    /// gates buzz, alarms, double-tap and history sync. LiveView has drawn this line since #69; this
-    /// shared label (sidebar + Settings) had not, so the two screens disagreed about the same link.
-    public var connectionStatusLabel: String {
-        if connected && encryptedBond { return "Bonded · streaming" }
-        if connected && bonded { return "Live HR (not fully paired)" }
-        if connected { return "Connected" }
-        if encryptedBond { return "Bonded · idle" }
-        // No `bonded`-only idle arm: without an encrypted bond there was never a pairing to be idle from.
-        return "Disconnected"
-    }
-    /// True when the link is up with a REAL encrypted bond → status reads green. A live-HR-only link is
-    /// amber via [connectionStatusIsIdle]: it works, but every pairing-gated feature is unavailable.
-    public var connectionStatusIsActive: Bool { connected && encryptedBond }
-    /// noop-lite: the phone's Bluetooth is off, so the header says so instead of "Not connected".
+    /// The phone's Bluetooth is off, so the status names the cause instead of "Not connected".
     @Published public var bluetoothOff = false
-    /// True when previously paired but not currently connected, OR connected with live HR but no
-    /// encrypted bond → amber either way.
-    public var connectionStatusIsIdle: Bool { (!connected && bonded) || (connected && !encryptedBond) }
+    /// iOS blocks Bluetooth for this app, so no strap can be found until the user allows it.
+    @Published public var bluetoothNotAllowed = false
+    /// The link has been up for `StrapLinkStatus.pairingWindowSeconds`: still unpaired now means HR only.
+    @Published var pairingWindowOver = false
+    var pairingWindowTask: Task<Void, Never>?
+    /// The last connected strap's model for Settings → Strap (`StrapModelName`).
+    @Published var strapModelName = UserDefaults.standard.string(forKey: StrapModelName.storageKey) ?? StrapModelName.fallback
 
     /// Fired (live only) when the strap reports a DOUBLE_TAP gesture. Wired by AppModel to the
     /// user's chosen action. Debounced in AppModel. The argument is the strap's own event timestamp

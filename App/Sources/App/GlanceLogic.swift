@@ -255,13 +255,6 @@ enum GlanceText {
     static func showsNotificationsOff(blocked: Bool, anySwitchOn: Bool) -> Bool {
         blocked && anySwitchOn
     }
-
-    /// Short link state for the Now header.
-    static func link(connected: Bool, encryptedBond: Bool) -> String {
-        if connected && encryptedBond { return "Connected" }
-        if connected { return "Connected, not paired" }
-        return "Not connected"
-    }
 }
 
 // MARK: - Appearance
