@@ -8,22 +8,16 @@ struct StrapStatusItems: View {
     var body: some View {
         VStack(alignment: .leading, spacing: ThemeSpace.s1) {
             HStack(spacing: ThemeSpace.s2) {
-                if live.bluetoothOff {
-                    // iOS drops the link without a disconnect, so this state names the cause instead.
-                    StatusDot(color: theme.danger)
-                    Text("Bluetooth is off")
-                } else {
-                    StatusDot(color: live.connectionStatusIsActive ? theme.accent
-                              : (live.connectionStatusIsIdle ? theme.warning : theme.inkFaint))
-                    Text("WHOOP 5.0 · \(GlanceText.link(connected: live.connected, encryptedBond: live.encryptedBond))")
-                    if let pct = live.batteryPct {
-                        StatusSeparator()
-                        // Final mockup (Oskar, 2026-12-21): just the percent; a bolt right after it only while charging.
-                        Text("\(Int(pct.rounded()))%").monospacedDigit()
-                        if live.charging == true {
-                            Image(systemName: "bolt.fill")
-                                .font(.system(size: ComponentMetrics.statusGlyph))
-                        }
+                let status = live.linkStatus
+                StatusDot(color: status.tone.color(in: theme))
+                Text(status.text)
+                if status.showsBattery, let pct = live.batteryPct {
+                    StatusSeparator()
+                    // Final mockup (Oskar, 2026-12-21): just the percent; a bolt right after it only while charging.
+                    Text("\(Int(pct.rounded()))%").monospacedDigit()
+                    if live.charging == true {
+                        Image(systemName: "bolt.fill")
+                            .font(.system(size: ComponentMetrics.statusGlyph))
                     }
                 }
             }
@@ -32,6 +26,18 @@ struct StrapStatusItems: View {
                 Text("Battery pack \(pack)").monospacedDigit()
                     .padding(.leading, ComponentMetrics.statusDot + ThemeSpace.s2)
             }
+        }
+    }
+}
+
+extension StrapLinkStatus.Tone {
+    /// The dot colour for this status, the same on every screen.
+    func color(in theme: ThemePalette) -> Color {
+        switch self {
+        case .good: return theme.accent
+        case .limited: return theme.warning
+        case .idle: return theme.inkFaint
+        case .problem: return theme.danger
         }
     }
 }

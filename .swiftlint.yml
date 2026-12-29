@@ -42,6 +42,10 @@ included:
   - App/Sources/Data/DriftingMark.swift
   - App/Sources/Data/LivePlot.swift
   - App/Sources/App/GlanceLogic.swift
+  - App/Sources/App/StrapLinkStatus.swift
+  - App/Sources/App/StrapModelName.swift
+  - App/Sources/App/LiveState+LinkStatus.swift
+  - AppTests/StrapLinkStatusTests.swift
   - App/Sources/App/WorkoutDetail.swift
   - App/Sources/App/AppModel+WorkoutUI.swift
   - App/Sources/Workout
