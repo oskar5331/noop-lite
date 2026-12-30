@@ -170,6 +170,16 @@ final class PairingRetryWiringTests: XCTestCase {
         ble.pairingRetrier.forget(strapId: "no-peripheral")
     }
 
+    func testSimulationEndsARunningSyncWithoutSendingAnything() async throws {
+        let (ble, live, strap) = try await makeAttachedStrap()
+        XCTAssertTrue(ble.beginBackfillForTesting())
+        let sent = strap.written.count
+        XCTAssertTrue(ble.simulateLostPairing())
+        XCTAssertFalse(live.backfilling)
+        XCTAssertEqual(strap.written.count, sent)
+        ble.pairingRetrier.forget(strapId: "no-peripheral")
+    }
+
     func testSimulationNeedsAPairedStrap() async throws {
         let (ble, _, _) = try await makeAttachedStrap()
         ble.detachTransportForTesting()

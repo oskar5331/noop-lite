@@ -66,7 +66,7 @@ extension AppModel {
     func probeSimulateLostPairing() {
         let started = ble.simulateLostPairing()
         live.append(log: Self.stamped("Probe: simulate lost pairing "
-            + (started ? "started, first check within a minute" : "skipped (needs a paired strap and no running sync)")))
+            + (started ? "started, first check within a minute" : "skipped (needs a paired strap)")))
     }
 
     func probeReadAlarm() {

@@ -106,7 +106,7 @@ struct StrapTestView: View {
             DetailRow("Simulate lost pairing", detail: "The app should pair again by itself within a minute") {
                 Button("Start") { model.probeSimulateLostPairing() }
                     .buttonStyle(.pill(.plain))
-                    .disabled(live.linkStatus != .connected || live.backfilling)
+                    .disabled(live.linkStatus != .connected)
             }
         } header: {
             GroupHeader("Pairing")

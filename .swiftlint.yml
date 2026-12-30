@@ -25,6 +25,12 @@ included:
   - App/Sources/BLE/StrapTransport.swift
   - App/Sources/BLE/AlarmWriteTracker.swift
   - App/Sources/BLE/PairingRetry.swift
+  - App/Sources/BLE/HistoryLicenseGate.swift
+  - App/Sources/BLE/FrameRouter+Power.swift
+  - Packages/WhoopProtocol/Sources/WhoopProtocol/HistoryLicense.swift
+  - Packages/WhoopProtocol/Sources/WhoopProtocol/PackRelayEvent.swift
+  - AppTests/HistoryLicenseGateTests.swift
+  - AppTests/PowerEventTests.swift
   - AppTests/PairingRetryTests.swift
   - AppTests/AlarmWriteTrackerTests.swift
   - App/Sources/BLE/StandardHRPause.swift
