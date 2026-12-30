@@ -14,6 +14,15 @@ public struct PackRelayEvent: Equatable, Sendable {
     /// so only this one's payload may be logged.
     public static let chargeReport = 2
 
+    /// The pack's charge in percent, from a charge report. Checked on a real strap (2026-12-30): the report said
+    /// 19.7 one second after event 109 did.
+    public var chargePct: Double? {
+        guard number == Self.chargeReport, payload.count >= 3 else { return nil }
+        let tenths = Int(payload[1]) | Int(payload[2]) << 8
+        return tenths <= Self.fullTenths ? Double(tenths) / 10 : nil
+    }
+
+    private static let fullTenths = 1000
     private static let packetType: UInt8 = 54
     private static let typeOffset = 8, numberOffset = 10, timeOffset = 12, payloadOffset = 20
     private static let crcBytes = 4

@@ -61,6 +61,15 @@ final class PackRelayEventTests: XCTestCase {
         XCTAssertEqual(event, PackRelayEvent(number: 2, timestamp: 1_798_596_886, payload: [1, 0x87, 0x02, 0]))
     }
 
+    /// Field log 2026-12-30: report 01c50000 one second after event 109 said 19.7 %.
+    func testChargeReport() {
+        XCTAssertEqual(PackRelayEvent(number: 2, timestamp: 0, payload: [1, 0xC5, 0, 0]).chargePct, 19.7)
+        XCTAssertEqual(PackRelayEvent(number: 2, timestamp: 0, payload: [1, 0xE8, 3, 0]).chargePct, 100)
+        XCTAssertNil(PackRelayEvent(number: 2, timestamp: 0, payload: [1, 0xE9, 3, 0]).chargePct)
+        XCTAssertNil(PackRelayEvent(number: 2, timestamp: 0, payload: [1]).chargePct)
+        XCTAssertNil(PackRelayEvent(number: 9, timestamp: 0, payload: [1, 0xC5, 0, 0]).chargePct)
+    }
+
     func testOtherTypesAndDamagedFramesSayNothing() {
         XCTAssertNil(PackRelayEvent.decode(frame(event: 2, time: 1, payload: [1, 2, 3, 4], type: 48)))
         var damaged = frame(event: 2, time: 1, payload: [1, 2, 3, 4])

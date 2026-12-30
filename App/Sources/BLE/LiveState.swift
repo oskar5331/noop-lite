@@ -175,6 +175,9 @@ public final class LiveState: ObservableObject {
     /// window. `BLEManager.batteryPollDue` also reads it, polling every tick instead of every
     /// other, which is harmless and arguably wanted with a pack on.
     ///
+    /// noop-lite: on a 5.0 with firmware 50.43.2.0 the gauge says "no" while charging, so a pack whose own charge
+    /// keeps moving outranks that "no" (`PackChargeWatch`). A pack that is only present still does not.
+    ///
     /// nil until the first event of a session; cleared on disconnect so a stale flag can't outlive the
     /// link. Flag ONLY — the battery % keeps its family-specific source (#77).
     @Published public var charging: Bool? = nil
@@ -190,8 +193,10 @@ public final class LiveState: ObservableObject {
     /// Do not infer [charging] from this value. Event 109 proves pack PRESENCE and charge, not that current
     /// is flowing; the strap's BATTERY_LEVEL gauge remains the charging authority (#1935).
     @Published public var packSocPct: Double? = nil
-    /// noop-lite: last pack charge report written to the log, so a repeated one is not logged again.
-    var lastPackRelayPayload: [UInt8]?
+    /// noop-lite: what the pack's own messages say about charging.
+    var packWatch = PackChargeWatch()
+    /// noop-lite: the strap's "not charging" against a working pack is logged once per connection.
+    var gaugeDisputeLogged = false
     /// noop-lite: strap time of the newest power event applied; a sync replays events up to 45 s old, and an
     /// older one must not undo a newer one.
     var lastPowerEventAt = 0
@@ -630,7 +635,8 @@ public final class LiveState: ObservableObject {
         clearStrapRange()                 // a stale clock-drift window must not outlive the link either
         lastFrameAtUnix = nil             // #987: a stale "last frame" freshness must not outlive it either
         packSocPct = nil                  // nor an attached pack's charge
-        lastPackRelayPayload = nil
+        packWatch = PackChargeWatch()
+        gaugeDisputeLogged = false
         lastPowerEventAt = 0              // the strap's clock may be set anew on the next link
     }
 
