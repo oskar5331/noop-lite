@@ -1,4 +1,5 @@
 import Foundation
+import WhoopProtocol
 
 // Pure logic behind the Glance screens (Now ring, Night chart, Alarm days, Live ranges, export
 // range, appearance). No SwiftUI, no BLE, no store: unit-tested in AppTests/GlanceLogicTests.
@@ -250,6 +251,20 @@ enum GlanceText {
     static func packPercent(_ soc: Double?) -> String? {
         soc.map { "\(Int($0.rounded()))%" }
     }
+
+    /// Settings → Strap: whether the strap hands out its history. "--" until it has answered.
+    static func historyLicense(_ license: HistoryLicense?) -> String {
+        guard let license, license.state != .undetermined else { return "--" }
+        guard license.state == .valid else { return "Locked" }
+        guard let seconds = license.secondsLeft, seconds > 0 else { return "Valid" }
+        let days = seconds / secondsPerDay
+        switch days {
+        case 0: return "Valid, less than a day left"
+        case 1: return "Valid, 1 day left"
+        default: return "Valid, \(days) days left"
+        }
+    }
+    private static let secondsPerDay = 86_400
 
     /// Settings → Notifications warns only when a switch is on that iOS would silence (final mockup, 2026-12-21).
     static func showsNotificationsOff(blocked: Bool, anySwitchOn: Bool) -> Bool {

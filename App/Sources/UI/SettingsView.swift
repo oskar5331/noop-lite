@@ -64,6 +64,7 @@ struct SettingsView: View {
                 ValueRow(label: "Battery pack", value: pack)
             }
             ValueRow(label: "Firmware", value: live.strapFirmware ?? "--")
+            ValueRow(label: "History license", value: GlanceText.historyLicense(live.historyLicense))
             if let hint = live.reconnectGuide ?? live.pairingHint {
                 Text(hint).textStyle(ThemeType.callout).foregroundStyle(theme.warning)
             }

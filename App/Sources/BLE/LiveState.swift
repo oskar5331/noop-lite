@@ -190,6 +190,10 @@ public final class LiveState: ObservableObject {
     /// Do not infer [charging] from this value. Event 109 proves pack PRESENCE and charge, not that current
     /// is flowing; the strap's BATTERY_LEVEL gauge remains the charging authority (#1935).
     @Published public var packSocPct: Double? = nil
+    /// noop-lite: last pack charge report written to the log, so a repeated one is not logged again.
+    var lastPackRelayPayload: [UInt8]?
+    /// noop-lite: what the strap last said about its history lock; kept across links, cleared by Forget.
+    @Published var historyLicense: HistoryLicense?
 
 
 

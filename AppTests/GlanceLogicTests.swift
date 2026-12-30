@@ -176,6 +176,20 @@ final class GlanceLogicTests: XCTestCase {
         XCTAssertNil(GlanceText.packPercent(nil))
     }
 
+    func testHistoryLicenseWords() {
+        func text(_ state: HistoryLicense.State, _ seconds: Int?) -> String {
+            GlanceText.historyLicense(HistoryLicense(state: state, secondsLeft: seconds))
+        }
+        XCTAssertEqual(GlanceText.historyLicense(nil), "--")
+        XCTAssertEqual(text(.undetermined, 900_000), "--")
+        XCTAssertEqual(text(.locked, 0), "Locked")
+        XCTAssertEqual(text(.valid, 12 * 86_400 + 5), "Valid, 12 days left")
+        XCTAssertEqual(text(.valid, 86_400), "Valid, 1 day left")
+        XCTAssertEqual(text(.valid, 60), "Valid, less than a day left")
+        XCTAssertEqual(text(.valid, 0), "Valid")
+        XCTAssertEqual(text(.valid, nil), "Valid")
+    }
+
     func testNotificationsOffWarningOnlyWhenASwitchWouldBeSilenced() {
         XCTAssertTrue(GlanceText.showsNotificationsOff(blocked: true, anySwitchOn: true))
         XCTAssertFalse(GlanceText.showsNotificationsOff(blocked: true, anySwitchOn: false))

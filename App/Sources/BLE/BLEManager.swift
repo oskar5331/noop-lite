@@ -990,6 +990,9 @@ public final class BLEManager: NSObject, ObservableObject {
     var alarmWriteBatch: UUID?
     var onAlarmWriteOutcome: ((AlarmWriteOutcome) -> Void)?
 
+    /// noop-lite: see HistoryLicenseGate.swift.
+    var historyLicenseGate = HistoryLicenseGate()
+
     // MARK: Pairing retry (noop-lite; see PairingRetry.swift)
 
     private(set) lazy var pairingRetrier: PairingRetrier = {
@@ -1031,7 +1034,10 @@ public final class BLEManager: NSObject, ObservableObject {
     /// Strap test: put this link in the state a lost pairing leaves behind. Only app state changes, nothing
     /// is sent. The first check waits for the timer, so there is time to walk away or close the app.
     func simulateLostPairing() -> Bool {
-        guard selectedModel.deviceFamily == .whoop5, state.connected, state.encryptedBond, !backfilling else { return false }
+        guard selectedModel.deviceFamily == .whoop5, state.connected, state.encryptedBond else { return false }
+        // A running sync would hold the retry back. Ended on this side only: an abort command's ack would
+        // look like a new session on the link. Unacked records stay on the strap.
+        exitBackfilling(reason: "simulated lost pairing")
         HelloSuppressionStore.setSuppressed(peripheral?.identifier.uuidString, true)
         pairingLossSimulated = true
         didBond = false
@@ -1928,6 +1934,8 @@ public final class BLEManager: NSObject, ObservableObject {
         // five refusals it always did, so a strap that genuinely cannot bond is no worse off.
         HelloSuppressionStore.setSuppressed(releasedUUID, false)
         if let releasedUUID { pairingRetrier.forget(strapId: releasedUUID) }
+        historyLicenseGate = HistoryLicenseGate()   // the next strap answers for itself
+        state.historyLicense = nil
         bondGiveUp.reset()
         autoReconnectPausedForBondLoop = false
         bondLoopPausedAt = nil
@@ -2328,6 +2336,8 @@ public final class BLEManager: NSObject, ObservableObject {
                 || (command == .abortHistoricalTransmits && backfilling)
                 || command == .sendHistoricalData || command == .historicalDataResult
                 || command == .setClock || command == .getClock
+                // noop-lite: GET_HELLO only as the read-only history-license question.
+                || (command == .getHello && payload == HistoryLicense.request)
                 // REBOOT_STRAP (29), empty body: upstream's production Restart, confirmed on WHOOP 5.0
                 // (upstream #227). Only sent from the confirmation-gated Strap test button.
                 || command == .rebootStrap
@@ -2617,7 +2627,7 @@ public final class BLEManager: NSObject, ObservableObject {
     /// Edge but is NOT hardware-confirmed here, on either family.
     ///
     /// Twin of Android `abortBackfill()`.
-    public func abortBackfill() {
+    public func abortBackfill(reason: String = "aborted by user") {
         guard backfilling else {
             log("Abort sync ignored — no offload in flight")
             return
@@ -2638,7 +2648,7 @@ public final class BLEManager: NSObject, ObservableObject {
         // leaving both untouched — which is exactly right for an abort. A cancelled sync is neither a
         // success nor a failure: nothing was lost, and the next sync re-offloads what was left.
         // If a future edit starts classifying more reasons, this one must stay in the fall-through.
-        exitBackfilling(reason: "aborted by user")
+        exitBackfilling(reason: reason)
     }
 
     private func exitBackfilling(reason: String) {
@@ -3692,6 +3702,7 @@ public final class BLEManager: NSObject, ObservableObject {
     func requestSync(_ trigger: BackfillTrigger) {
         guard BLEManager.shouldRunPeriodicBackfill(
             connected: state.connected, bonded: state.bonded, backfilling: backfilling) else { return }
+        guard historyRequestAllowed() else { return }
         let now = Date().timeIntervalSince1970
         let last = UserDefaults.standard.object(forKey: BLEManager.backfillLastAtKey) as? Double
         // #160: a future-dated-clock strap's recurring automatic offloads (#928/#1012) are near-useless
@@ -5598,6 +5609,7 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
                 // assert the clock was set while the Devices readout said 1970/71. The strap's actual
                 // answer now arrives as the "clock: …" ack line from FrameRouter.
                 log("WHOOP 5/MG: SET_CLOCK + GET_CLOCK sent — awaiting the strap's answer")
+                askHistoryLicense()   // answered well before the deferred sync below
                 log("WHOOP 5/MG: scheduling first historical offload (connect)")
                 // Deferred ~1.5s so the puffin notify subscriptions settle before SEND_HISTORICAL_DATA,
                 // mirroring the WHOOP4 kick. requestSync → beginBackfill is itself gated on
@@ -6121,6 +6133,7 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
                     router.handle(frame: frame)
                     streamDiag.noteLiveFrame(frame)
                     handleLiveImuFrame(frame)
+                    noteHistoryLicense(frame)
                     // Broadcast HR (upstream #1061): the 119 write ack (recorded, never the proof) and the
                     // 121 read-back that decides the verdict. Both no-op unless a write is being verified.
                     if frame.count > 10, frame[8] == 0x24 {

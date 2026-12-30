@@ -6,7 +6,7 @@ import WhoopStore
 /// WhoopProtocol.parseFrame, and updates LiveState. No CoreBluetooth — fully unit-testable.
 @MainActor
 public final class FrameRouter {
-    private let state: LiveState
+    let state: LiveState
     /// Called when the strap pushes an EVENT packet (WHOOP's strap-as-clock catch-up signal). The
     /// BLEManager wires this to a rate-limited requestSync(.strap). nil in pure/unit contexts.
     /// #1193: the WHOOP 4.0 strap serial, decoded from the `GET_HELLO_HARVARD` (35) response. A 4.0 has
@@ -376,6 +376,9 @@ public final class FrameRouter {
             // Capped at 300 characters to match the Kotlin twin exactly; the ring buffer holds 2k lines.
             appendStrapConsole(parsed)
 
+        case "PUFFIN_EVENTS_FROM_STRAP":
+            handlePackRelay(frame)
+
         case "EVENT":
             if let ev = parsed.parsed["event"]?.stringValue {
                 // #92: don't surface the live-HR stream toggle (BLE_REALTIME_HR_ON/OFF) in "Last
@@ -401,75 +404,7 @@ public final class FrameRouter {
                 if ev.hasPrefix("BLE_BONDED") {
                     state.bonded = true
                 }
-                // BATTERY_LEVEL events carry the only charging flag the strap reports (wire
-                // observation: u8 bit0, ~every 8 min on captured links). Flag only — battery %
-                // keeps its family-specific source (#77). No freshness gate needed here: this
-                // path never sees historical replay (backfill skips handle(frame:), see below).
-                if ev.hasPrefix("BATTERY_LEVEL"),
-                   let ch = parsed.parsed["battery_charging"]?.intValue {
-                    state.charging = (ch != 0)
-                }
-                // #592: the same battery event carries pack voltage (mv@21) — surface it on the Devices card.
-                if ev.hasPrefix("BATTERY_LEVEL"), let mv = parsed.parsed["battery_mV"]?.intValue {
-                    state.batteryMv = mv
-                }
-                // The same pushed BATTERY_LEVEL event also carries the real SoC% (soc@17/10, what history
-                // already banks) — drive the LIVE battery % from it too, not only from the polled
-                // GET_BATTERY_LEVEL command-response. Otherwise a stalled/late poll (or a fresh LiveState
-                // after relaunch) blanks the % to "—" while charging — read from THIS same event — keeps
-                // updating (the WHOOP 4.0 report). Live-only path (backfill skips this router), so no replay
-                // guard is needed; the family-specific #77 concern was the 0x2A19 stub, a different source.
-                if ev.hasPrefix("BATTERY_LEVEL"), let pct = parsed.parsed["battery_pct"]?.doubleValue {
-                    state.setBattery(pct)
-                }
-                // The strap raises CHARGING_ON(7)/CHARGING_OFF(8) the instant a pack goes on or comes off —
-                // flip the pill directly instead of waiting on the ~8-min BATTERY_LEVEL cadence above. Live-
-                // only like those blocks (backfill skips this router), so no replay guard is needed. Ported
-                // from tanarchytan/noop @72ac14d9. Twin of the Kotlin WhoopBleClient handler.
-                if ev.hasPrefix("CHARGING_ON") {
-                    state.charging = true
-                } else if ev.hasPrefix("CHARGING_OFF") {
-                    state.charging = false
-                }
-                // #1826: BATTERY_PACK_CONNECTED(21) / BATTERY_PACK_REMOVED(22), declared in the shared
-                // schema and handled on neither platform until @Zebsi235 measured them. On a 5/MG they
-                // fire on every attach and detach and LEAD the 7/8 edges above, so the pill responds when
-                // a pack goes on instead of waiting to catch a later edge. A WHOOP 4.0 never sends them.
-                //
-                // NO replay guard here, unlike the Kotlin twin. That is deliberate and not an omission:
-                // this router is live-only — the Backfiller holds no reference to it, so a replayed
-                // offload event never reaches this code, which is the same reason the CHARGING_ON/OFF
-                // branch above carries none. Android's EVENT routing does see replays, and its capture
-                // showed the strap re-sending these edges with byte-identical payloads, so the gate is
-                // load-bearing THERE. Copying it here would guard against something that cannot happen.
-                if ev.hasPrefix("BATTERY_PACK_CONNECTED") {
-                    state.charging = true
-                } else if ev.hasPrefix("BATTERY_PACK_REMOVED") {
-                    state.charging = false
-                    // A detached pack must not leave its last charge sitting on the device card.
-                    state.packSocPct = nil
-                }
-                // The 5/MG pack's own charge. The strap volunteers the full pack record in uncatalogued
-                // event 109 every couple of minutes while a pack is attached, so this adds no command,
-                // send-allowlist entry, polling, or other wire traffic. Match the event BYTE rather than
-                // its rendered "0x6D(109)" label: adding a schema name later must not break the route.
-                //
-                // `BatteryPackInfo.displayable` is the one shared safety gate for both transports:
-                // present, carrying a charge, and inside 0...100. A moved offset therefore yields no
-                // reading rather than a confident wrong one. Unlike Android's history path, this router is
-                // live-only, so a replayed offload event cannot move live state.
-                if family == .whoop5, frame.count > 10,
-                   Int(frame[10]) == BatteryPackInfo.packInfoEvent,
-                   let info = BatteryPackInfo.decodeEventFrame(frame) {
-                    if info.displayable, let soc = info.socPct {
-                        // SoC only: pack presence does not prove that current is flowing (#1935).
-                        state.packSocPct = soc
-                        // noop-lite: every reading is logged so a tester can check it against the pack's lights.
-                        state.append(log: AppModel.stamped("Pack: soc=\(String(format: "%.1f", soc))%"))
-                    } else if !info.present {
-                        state.packSocPct = nil
-                    }
-                }
+                handlePowerEvent(ev, parsed: parsed, frame: frame)
                 // The other physical inputs the strap exposes — live only, as above. The double-tap
                 // was handled before the sync kick.
                 if ev.hasPrefix("WRIST_ON") {
@@ -804,6 +739,8 @@ public final class FrameRouter {
             handleWrist(on: true, duringSync: true)
         } else if ev.hasPrefix("WRIST_OFF") {
             handleWrist(on: false, duringSync: true)
+        } else {
+            handlePowerEvent(ev, parsed: parsed, frame: frame)
         }
     }
 
