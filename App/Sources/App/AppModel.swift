@@ -486,6 +486,8 @@ final class AppModel: ObservableObject {
 
     func syncNow() { ble.syncNow() }
 
+    func checkHistoryLicense() { ble.checkHistoryLicenseNow() }
+
     func buzz() { ble.buzzStrapOnce() }
 
     /// Alarm → Test buzz: a single pulse over the same acked notify buzz the Strap test uses.

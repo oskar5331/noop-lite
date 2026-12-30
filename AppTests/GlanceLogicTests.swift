@@ -178,10 +178,13 @@ final class GlanceLogicTests: XCTestCase {
 
     func testHistoryLicenseWords() {
         func text(_ state: HistoryLicense.State, _ seconds: Int?) -> String {
-            GlanceText.historyLicense(HistoryLicense(state: state, secondsLeft: seconds))
+            GlanceText.historyLicense(.known(HistoryLicense(state: state, secondsLeft: seconds)))
         }
-        XCTAssertEqual(GlanceText.historyLicense(nil), "--")
-        XCTAssertEqual(text(.undetermined, 900_000), "--")
+        XCTAssertEqual(GlanceText.historyLicense(.unknown), "--")
+        XCTAssertEqual(GlanceText.historyLicense(.checking), "Checking")
+        XCTAssertEqual(GlanceText.historyLicense(.noAnswer), "No answer")
+        XCTAssertEqual(GlanceText.historyLicense(.notReported), "Not reported")
+        XCTAssertEqual(text(.undetermined, 900_000), "Not known yet")
         XCTAssertEqual(text(.locked, 0), "Locked")
         XCTAssertEqual(text(.valid, 12 * 86_400 + 5), "Valid, 12 days left")
         XCTAssertEqual(text(.valid, 86_400), "Valid, 1 day left")

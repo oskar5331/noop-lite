@@ -65,6 +65,9 @@ struct SettingsView: View {
             }
             ValueRow(label: "Firmware", value: live.strapFirmware ?? "--")
             ValueRow(label: "History license", value: GlanceText.historyLicense(live.historyLicense))
+            if live.linkStatus == .connected {
+                ActionRow(title: "Check history license") { model.checkHistoryLicense() }
+            }
             if let hint = live.reconnectGuide ?? live.pairingHint {
                 Text(hint).textStyle(ThemeType.callout).foregroundStyle(theme.warning)
             }

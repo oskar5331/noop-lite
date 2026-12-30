@@ -22,20 +22,34 @@ final class HistoryLicenseGateTests: XCTestCase {
     func testAnOldLockRunsOut() {
         var gate = HistoryLicenseGate()
         _ = gate.answered(locked, at: now)
-        XCTAssertFalse(gate.allowsHistory(now: now + 24 * 3600 - 1))
-        XCTAssertTrue(gate.allowsHistory(now: now + 24 * 3600))
+        XCTAssertFalse(gate.allowsHistory(now: now + 3 * 86_400 - 1))
+        XCTAssertTrue(gate.allowsHistory(now: now + 3 * 86_400))
         XCTAssertTrue(gate.allowsHistory(now: now - 60), "phone clock set back")
     }
 
-    func testAsksAgainHourly() {
+    func testAsksOnceADay() {
         var gate = HistoryLicenseGate()
-        XCTAssertTrue(gate.shouldAskAgain(now: now))
+        XCTAssertTrue(gate.shouldAsk(now: now))
         gate.asked(at: now)
-        XCTAssertFalse(gate.shouldAskAgain(now: now + 299))
-        XCTAssertTrue(gate.shouldAskAgain(now: now + 300), "no answer came")
-        _ = gate.answered(valid, at: now)
-        XCTAssertFalse(gate.shouldAskAgain(now: now + 3599))
-        XCTAssertTrue(gate.shouldAskAgain(now: now + 3600))
+        XCTAssertFalse(gate.shouldAsk(now: now + 3599))
+        XCTAssertTrue(gate.shouldAsk(now: now + 3600), "no answer came")
+        _ = gate.answered(nil, at: now)
+        XCTAssertFalse(gate.shouldAsk(now: now + 86_399), "a refusal is an answer")
+        XCTAssertTrue(gate.shouldAsk(now: now + 86_400))
+    }
+
+    func testTheAnswerSurvivesARelaunch() throws {
+        let suite = "HistoryLicenseGateTests.\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let store = HistoryLicenseStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+        var gate = HistoryLicenseGate()
+        gate.asked(at: now)
+        _ = gate.answered(locked, at: now)
+        store.save(gate, "strap")
+        XCTAssertEqual(store.load("strap"), gate)
+        XCTAssertEqual(store.load("other"), HistoryLicenseGate())
+        store.clear("strap")
+        XCTAssertEqual(store.load("strap"), HistoryLicenseGate())
     }
 }
 
@@ -71,22 +85,35 @@ final class HistoryLicenseWiringTests: XCTestCase {
 
     func testALockedStrapIsNotAskedForHistoryUntilItUnlocks() async throws {
         let (ble, live, strap) = try await makeAttachedStrap()
-        ble.askHistoryLicense()
+        ble.askHistoryLicenseIfDue()
         XCTAssertEqual(strap.written, [puffinCommandFrame(cmd: 145, seq: strap.written.first?[9] ?? 0, payload: [3])])
 
         deliver(reply(status: 0x40), to: strap)
-        XCTAssertEqual(live.historyLicense?.state, .locked)
+        XCTAssertEqual(GlanceText.historyLicense(live.historyLicense), "Locked")
         ble.requestSync(.manual)
         XCTAssertEqual(strap.written.count, 1, "neither history nor another question")
 
-        let later = Date().addingTimeInterval(HistoryLicenseGate.recheckSeconds)
-        XCTAssertFalse(ble.historyRequestAllowed(now: later))
-        XCTAssertEqual(strap.written.count, 2, "asked again after an hour")
+        XCTAssertFalse(ble.historyRequestAllowed(now: Date().addingTimeInterval(HistoryLicenseGate.recheckSeconds)))
+        XCTAssertEqual(strap.written.count, 2, "asked again the next day")
         XCTAssertEqual(historyRequests(strap), 0)
 
+        ble.checkHistoryLicenseNow()
+        XCTAssertEqual(live.historyLicense, .checking)
+        XCTAssertEqual(strap.written.count, 3, "the button does not wait")
         deliver(reply(status: 0), to: strap)
-        XCTAssertEqual(live.historyLicense?.state, .valid)
+        XCTAssertEqual(GlanceText.historyLicense(live.historyLicense), "Valid")
         XCTAssertTrue(ble.historyRequestAllowed())
+    }
+
+    func testAnUnpairedLinkIsNeverAsked() async throws {
+        let (ble, live, strap) = try await makeAttachedStrap()
+        XCTAssertTrue(ble.simulateLostPairing())
+        ble.requestSync(.manual)
+        ble.checkHistoryLicenseNow()
+        ble.ackHistoricalChunk(trim: 1, endData: [0, 0, 0, 0, 0, 0, 0, 0])
+        XCTAssertEqual(strap.written.count, 0)
+        XCTAssertEqual(live.historyLicense, .unknown)
+        ble.pairingRetrier.forget(strapId: "no-peripheral")
     }
 
     func testALateLockEndsTheSyncThatStartedBeforeIt() async throws {
@@ -107,7 +134,7 @@ final class HistoryLicenseWiringTests: XCTestCase {
         let (ble, live, strap) = try await makeAttachedStrap()
         deliver(reply(status: 0x40), to: strap)
         ble.forgetDevice(nil)
-        XCTAssertNil(live.historyLicense)
+        XCTAssertEqual(live.historyLicense, .unknown)
         XCTAssertTrue(ble.historyRequestAllowed())
     }
 }

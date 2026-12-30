@@ -8,6 +8,9 @@ import WhoopProtocol
 extension FrameRouter {
     /// `ev` is "NAME(rawValue)". The caller has checked that the frame is intact and not replayed history.
     func handlePowerEvent(_ ev: String, parsed: ParsedFrame, frame: [UInt8]) {
+        let at = parsed.parsed["event_timestamp"]?.intValue ?? state.lastPowerEventAt
+        guard Self.isPowerEvent(ev, frame), at >= state.lastPowerEventAt else { return }
+        state.lastPowerEventAt = at
         if ev.hasPrefix("BATTERY_LEVEL") {
             // The strap's own gauge, about every 8 minutes: the authority on whether it is charging.
             if let ch = parsed.parsed["battery_charging"]?.intValue { setCharging(ch != 0, source: ev) }
@@ -22,6 +25,11 @@ extension FrameRouter {
             if ev.hasPrefix("BATTERY_PACK_REMOVED") { state.packSocPct = nil }
         }
         handlePackInfo(frame)
+    }
+
+    private static func isPowerEvent(_ ev: String, _ frame: [UInt8]) -> Bool {
+        ["BATTERY_", "CHARGING_"].contains { ev.hasPrefix($0) }
+            || (frame.count > 10 && Int(frame[10]) == BatteryPackInfo.packInfoEvent)
     }
 
     /// The pack's charge from event 109, matched on the event byte so a schema name added later can't break it.

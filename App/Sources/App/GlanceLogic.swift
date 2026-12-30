@@ -253,8 +253,18 @@ enum GlanceText {
     }
 
     /// Settings → Strap: whether the strap hands out its history. "--" until it has answered.
-    static func historyLicense(_ license: HistoryLicense?) -> String {
-        guard let license, license.state != .undetermined else { return "--" }
+    static func historyLicense(_ status: HistoryLicenseStatus) -> String {
+        switch status {
+        case .unknown: return "--"
+        case .checking: return "Checking"
+        case .noAnswer: return "No answer"
+        case .notReported: return "Not reported"
+        case .known(let license): return historyLicense(license)
+        }
+    }
+
+    private static func historyLicense(_ license: HistoryLicense) -> String {
+        guard license.state != .undetermined else { return "Not known yet" }
         guard license.state == .valid else { return "Locked" }
         guard let seconds = license.secondsLeft, seconds > 0 else { return "Valid" }
         let days = seconds / secondsPerDay

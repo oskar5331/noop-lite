@@ -84,8 +84,8 @@ and the more it must be covered by a `swift test` that needs no app, strap or Co
     Bluetooth turned off ends the link through the disconnect path (`BLE/RadioOffLink`).
   - Lost pairing: when upstream's give-up switches the CLIENT_HELLO off (`BLE/HelloSuppression`),
     `BLE/PairingRetry` sends it again once the signal is -80 dBm or better, waiting 15 min / 1 h / 6 h between tries.
-  - History lock: each connect asks the strap (GET_HELLO revision 3, read-only) whether its history is locked;
-    while it says so `BLE/HistoryLicenseGate` stops every history request and asks again hourly. No clear answer = sync as usual.
+  - History lock: once a day (or from the Settings button) the app asks the strap (GET_HELLO revision 3, read-only) whether its
+    history is locked; while it says so `BLE/HistoryLicenseGate` stops every history request. No clear answer = sync as usual.
   - Charger, battery and pack events: `BLE/FrameRouter+Power`, on both the live and the during-a-sync route.
   - Alarms: `App/AppModel+Alarms`, `AlarmRefresh`, `AlarmBook`, `Reminders`, `AlarmMirror` (phone backup ring)
     and `AlarmListLogic` (pure screen logic) in `App/`; screens in `UI/Alarm/`.

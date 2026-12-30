@@ -6,8 +6,8 @@ import Foundation
 ///
 /// Layout: docs/protocol/PROTOCOL_TRANSPORT.md, "Hello - command 145". What the bits and the trailing word
 /// mean is reported by other clients, not published by WHOOP, so anything unexpected decodes as nil.
-public struct HistoryLicense: Equatable, Sendable {
-    public enum State: Equatable, Sendable {
+public struct HistoryLicense: Equatable, Codable, Sendable {
+    public enum State: String, Equatable, Codable, Sendable {
         case valid, locked
         /// The strap has not worked out its lock state yet; the lock bit means nothing then.
         case undetermined
@@ -29,6 +29,8 @@ public struct HistoryLicense: Equatable, Sendable {
     private static let revision: UInt8 = 3
     private static let helloCommand: UInt8 = 145
     private static let successResult: UInt8 = 1
+    /// FAILURE and UNSUPPORTED.
+    private static let refusedResults: Set<UInt8> = [0, 3]
     private static let responseTypes: Set<UInt8> = [36, UInt8(PuffinPacketType.puffinCommandResponse)]
     private static let lockedBit: UInt32 = 0x40
     private static let undeterminedBit: UInt32 = 0x80
@@ -50,6 +52,13 @@ public struct HistoryLicense: Equatable, Sendable {
         let seconds = Int(u32(frame, bodyOffset + secondsBodyOffset))
         let state: State = bits & undeterminedBit != 0 ? .undetermined : (bits & lockedBit != 0 ? .locked : .valid)
         return HistoryLicense(state: state, secondsLeft: seconds <= maxPlausibleSeconds ? seconds : nil, statusBits: bits)
+    }
+
+    /// The strap answered, but its firmware does not know revision 3.
+    public static func isRefusal(_ frame: [UInt8]) -> Bool {
+        frame.count > resultOffset + crcBytes && responseTypes.contains(frame[typeOffset])
+            && frame[commandOffset] == helloCommand && refusedResults.contains(frame[resultOffset])
+            && verifyFrame(frame, family: .whoop5).ok
     }
 
     private static func u32(_ f: [UInt8], _ i: Int) -> UInt32 {

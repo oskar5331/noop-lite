@@ -906,7 +906,7 @@ public final class BLEManager: NSObject, ObservableObject {
     /// `.withResponse` write (the bond write, every SEND_HISTORICAL, every HISTORY_END ack); without
     /// this guard those re-entries re-blasted hello/SET_CLOCK at the strap mid-offload and stopped it
     /// from streaming type-47 — THE iOS "won't serve" root cause. Reset on disconnect.
-    private var connectHandshakeDone = false
+    private(set) var connectHandshakeDone = false
     /// #34: true once the cmd-notify characteristic (61080003) has CONFIRMED it's subscribed
     /// (`didUpdateNotificationStateFor` fired for it with `isNotifying == true`) — as opposed to merely
     /// requested. Together with `connectHandshakeDone`, gates `state.connectSettled` (see LiveState.swift)
@@ -992,6 +992,9 @@ public final class BLEManager: NSObject, ObservableObject {
 
     /// noop-lite: see HistoryLicenseGate.swift.
     var historyLicenseGate = HistoryLicenseGate()
+    var historyLicenseStrapId: String?
+    /// nil in tests, so one test's strap cannot lock another's.
+    var historyLicenseStore: HistoryLicenseStore? = HistoryLicenseStore(defaults: .standard)
 
     // MARK: Pairing retry (noop-lite; see PairingRetry.swift)
 
@@ -1017,7 +1020,7 @@ public final class BLEManager: NSObject, ObservableObject {
     /// 100 Hz stream would otherwise keep draining the strap after the app closes.
     private var pairingLossSimulated = false
 
-    private var pairingStrapId: String { peripheral?.identifier.uuidString ?? "no-peripheral" }
+    var pairingStrapId: String { peripheral?.identifier.uuidString ?? "no-peripheral" }
 
     /// The same acknowledged CLIENT_HELLO a connect writes; its ack runs the normal post-bond path.
     private func sendPairingRetryHello() -> Bool {
@@ -1077,6 +1080,7 @@ public final class BLEManager: NSObject, ObservableObject {
     /// once the link is bonded (family framing, router/collector family, connected + bonded flags) without
     /// touching the CoreBluetooth connect/bond/reconnect machinery, which tests do not exercise.
     func attachTransportForTesting(_ t: StrapTransport, model: WhoopModel) {
+        historyLicenseStore = nil
         transport = t
         selectedModel = model
         reassembler = Reassembler(family: model.deviceFamily)
@@ -1934,8 +1938,7 @@ public final class BLEManager: NSObject, ObservableObject {
         // five refusals it always did, so a strap that genuinely cannot bond is no worse off.
         HelloSuppressionStore.setSuppressed(releasedUUID, false)
         if let releasedUUID { pairingRetrier.forget(strapId: releasedUUID) }
-        historyLicenseGate = HistoryLicenseGate()   // the next strap answers for itself
-        state.historyLicense = nil
+        forgetHistoryLicense(strapId: releasedUUID)
         bondGiveUp.reset()
         autoReconnectPausedForBondLoop = false
         bondLoopPausedAt = nil
@@ -2449,6 +2452,8 @@ public final class BLEManager: NSObject, ObservableObject {
     /// The `trim` argument (= end_data first u32) is already persisted as the strap_trim cursor by
     /// the Backfiller; it is passed here only for logging.
     func ackHistoricalChunk(trim: UInt32, endData: [UInt8]) {
+        // A chunk still being stored when the simulation began: unacked, it is simply sent again next sync.
+        guard !pairingLossSimulated else { return }
         send(.historicalDataResult, payload: [0x01] + endData, writeType: .withResponse)
         // Progress signal for the "Syncing strap history…" UI (#77). Same main-queue delegate path as
         // the other state mutations (e.g. lastSyncedAt in exitBackfilling). NOT historicalAckLogCounter
@@ -5479,6 +5484,8 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
         // which the strap refused before the link was encrypted. Do NOT run the WHOOP4 command handshake
         // below — a 5/MG strap rejects WHOOP4-framed commands (the send() guard drops them anyway).
         if selectedModel.deviceFamily == .whoop5 {
+            // noop-lite: a write from before the simulation must not start a new session on the "unpaired" link.
+            if pairingLossSimulated, clientHelloWriteAt == nil { return }
             // #1635: only the CLIENT_HELLO's OWN completion is evidence of a bond. Declining withholds
             // the bond declaration ONLY — the puffin re-subscribe below is unchanged, so a link that is
             // genuinely up keeps its notifications either way.
@@ -5609,7 +5616,7 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
                 // assert the clock was set while the Devices readout said 1970/71. The strap's actual
                 // answer now arrives as the "clock: …" ack line from FrameRouter.
                 log("WHOOP 5/MG: SET_CLOCK + GET_CLOCK sent — awaiting the strap's answer")
-                askHistoryLicense()   // answered well before the deferred sync below
+                askHistoryLicenseIfDue()   // before the deferred sync below
                 log("WHOOP 5/MG: scheduling first historical offload (connect)")
                 // Deferred ~1.5s so the puffin notify subscriptions settle before SEND_HISTORICAL_DATA,
                 // mirroring the WHOOP4 kick. requestSync → beginBackfill is itself gated on

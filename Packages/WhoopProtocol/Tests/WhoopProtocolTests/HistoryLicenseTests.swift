@@ -32,6 +32,13 @@ final class HistoryLicenseTests: XCTestCase {
         XCTAssertNil(license?.secondsLeft)
     }
 
+    func testRefusal() {
+        XCTAssertTrue(HistoryLicense.isRefusal(reply(status: 0, seconds: 0, result: 0, revision: 1, bodyBytes: 107)))
+        XCTAssertFalse(HistoryLicense.isRefusal(reply(status: 0, seconds: 0, result: 2)), "PENDING")
+        XCTAssertFalse(HistoryLicense.isRefusal(reply(status: 0, seconds: 0)))
+        XCTAssertFalse(HistoryLicense.isRefusal([]))
+    }
+
     func testOtherRepliesSayNothing() {
         XCTAssertNil(HistoryLicense.decode(reply(status: 0, seconds: 0, result: 2)), "PENDING placeholder")
         XCTAssertNil(HistoryLicense.decode(reply(status: 0x40, seconds: 0, result: 0)), "refused")

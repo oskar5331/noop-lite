@@ -192,8 +192,11 @@ public final class LiveState: ObservableObject {
     @Published public var packSocPct: Double? = nil
     /// noop-lite: last pack charge report written to the log, so a repeated one is not logged again.
     var lastPackRelayPayload: [UInt8]?
+    /// noop-lite: strap time of the newest power event applied; a sync replays events up to 45 s old, and an
+    /// older one must not undo a newer one.
+    var lastPowerEventAt = 0
     /// noop-lite: what the strap last said about its history lock; kept across links, cleared by Forget.
-    @Published var historyLicense: HistoryLicense?
+    @Published var historyLicense: HistoryLicenseStatus = .unknown
 
 
 
@@ -627,6 +630,8 @@ public final class LiveState: ObservableObject {
         clearStrapRange()                 // a stale clock-drift window must not outlive the link either
         lastFrameAtUnix = nil             // #987: a stale "last frame" freshness must not outlive it either
         packSocPct = nil                  // nor an attached pack's charge
+        lastPackRelayPayload = nil
+        lastPowerEventAt = 0              // the strap's clock may be set anew on the next link
     }
 
     /// Cap on the in-app strap-log ring buffer. Raised from the old ~1h (200 lines) to retain a rolling

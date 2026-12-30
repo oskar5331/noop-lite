@@ -8,8 +8,8 @@ final class PowerEventTests: XCTestCase {
     private let time = 1_798_596_886
     private let packConnected: UInt8 = 21, packRemoved: UInt8 = 22, chargingOn: UInt8 = 7, packInfo: UInt8 = 109
 
-    private func frame(_ event: UInt8, payload: [UInt8] = [0, 0, 0, 0], type: UInt8 = 48) -> [UInt8] {
-        let t = (0..<4).map { UInt8(truncatingIfNeeded: time >> (8 * $0)) }
+    private func frame(_ event: UInt8, payload: [UInt8] = [0, 0, 0, 0], type: UInt8 = 48, after: Int = 0) -> [UInt8] {
+        let t = (0..<4).map { UInt8(truncatingIfNeeded: (time + after) >> (8 * $0)) }
         return puffinCommandFrame(cmd: event, seq: 1, payload: [0] + t + [0, 0, UInt8(payload.count), 0] + payload, type: type)
     }
 
@@ -33,6 +33,17 @@ final class PowerEventTests: XCTestCase {
         let (live, router) = makeRouter()
         router.dispatchLiveGestureIfFresh(frame: frame(chargingOn), now: time + 600)
         XCTAssertNil(live.charging)
+    }
+
+    func testAReplayDoesNotUndoANewerEvent() {
+        let (live, router) = makeRouter()
+        router.handle(frame: frame(chargingOn))
+        router.handle(frame: frame(packRemoved, after: 20))
+        router.dispatchLiveGestureIfFresh(frame: frame(chargingOn), now: time + 30)
+        XCTAssertEqual(live.charging, false)
+        live.clearBiometrics()
+        router.handle(frame: frame(chargingOn))
+        XCTAssertEqual(live.charging, true, "a new link starts over")
     }
 
     func testTheChargerStillShowsOutsideASync() {
