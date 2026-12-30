@@ -119,6 +119,56 @@ final class PowerEventTests: XCTestCase {
         XCTAssertNil(live.packSocPct)
     }
 
+    /// Oskar, 2026-12-30: only restarting the app brought the bolt back.
+    func testTheNextPackMessageBringsTheBoltBack() {
+        let (live, router) = makeRouter()
+        router.handlePackRelay(report(220, after: 0), now: clock(0))
+        gauge(router, after: 70)
+        XCTAssertEqual(live.charging, false, "no pack message for over a minute")
+        router.handlePackRelay(report(208, after: 71), now: clock(71))
+        XCTAssertEqual(live.charging, true)
+    }
+
+    func testAnIdlePackWhoseReadingWobblesDoesNotHoldTheBolt() {
+        var watch = PackChargeWatch()
+        for second in stride(from: 0, through: 1200, by: 10) {
+            XCTAssertTrue(watch.heard(chargePct: second % 20 == 0 ? 31 : 31.1, at: clock(second)))
+            XCTAssertEqual(watch.isCharging(now: clock(second)), second < 300, "\(second) s")
+        }
+    }
+
+    func testTheGaugeWaitsForTheFirstPackMessage() {
+        let (live, router) = makeRouter()
+        let raw = frame(packConnected)
+        router.handlePowerEvent("BATTERY_PACK_CONNECTED(21)", parsed: parseFrame(raw, family: .whoop5), frame: raw, now: clock(0))
+        gauge(router, after: 8)
+        XCTAssertEqual(live.charging, true)
+        gauge(router, after: 61)
+        XCTAssertEqual(live.charging, false, "no pack message came")
+    }
+
+    func testChargingOffAloneStillClearsThePackLater() async throws {
+        let (live, router) = makeRouter()
+        router.handlePackRelay(report(220, after: 0), now: clock(0))
+        let raw = frame(8, after: 5)
+        router.handlePowerEvent("CHARGING_OFF(8)", parsed: parseFrame(raw, family: .whoop5), frame: raw, now: clock(5))
+        XCTAssertEqual(live.charging, false)
+        XCTAssertNotNil(live.packSocPct, "the pack is still on")
+        router.checkPackSilence(after: 0.01, heardAt: clock(0))
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertNil(live.packSocPct)
+    }
+
+    func testASilenceCheckFromTheLastLinkDoesNothing() async throws {
+        let (live, router) = makeRouter()
+        router.handlePackRelay(report(220, after: 0), now: clock(0))
+        router.checkPackSilence(after: 0.01, heardAt: clock(0))
+        live.clearBiometrics()
+        router.handlePackRelay(report(219, after: 9), now: clock(9))
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(live.charging, true)
+    }
+
     func testASilentPackEndsItWithoutARemovalEvent() {
         let (live, router) = makeRouter()
         router.handlePackRelay(report(220, after: 0), now: clock(0))

@@ -23,10 +23,14 @@ extension FrameRouter {
             state.packWatch.began(at: now)
             setCharging(true, source: ev)
         } else if ev.hasPrefix("CHARGING_OFF") || ev.hasPrefix("BATTERY_PACK_REMOVED") {
-            state.packWatch.ended(at: now)
             setCharging(false, source: ev)
-            // A detached pack must not leave its last charge on screen.
-            if ev.hasPrefix("BATTERY_PACK_REMOVED") { state.packSocPct = nil }
+            if ev.hasPrefix("BATTERY_PACK_REMOVED") {
+                state.packWatch.removed(at: now)
+                // A detached pack must not leave its last charge on screen.
+                state.packSocPct = nil
+            } else {
+                state.packWatch.stopped(at: now)
+            }
         }
         handlePackInfo(frame)
     }
@@ -80,7 +84,7 @@ extension FrameRouter {
         checkPackSilence(after: PackChargeWatch.silenceSeconds, heardAt: now)
     }
 
-    private func checkPackSilence(after seconds: TimeInterval, heardAt: Date) {
+    func checkPackSilence(after seconds: TimeInterval, heardAt: Date) {
         let due = Date().addingTimeInterval(seconds)
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
             guard let self, self.state.packWatch.heardAt == heardAt else { return }

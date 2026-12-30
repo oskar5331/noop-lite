@@ -10,25 +10,37 @@ struct PackChargeWatch: Equatable {
     /// Messages come every 10 to 20 s; this long without one means the pack is gone, even if its removal
     /// event got lost.
     static let silenceSeconds: TimeInterval = 60
-    /// The pack loses about 1 % a minute at work, so its charge standing still for this long means it is idle.
+    /// The pack loses about 1 % a minute at work, so less than `workingStepPct` in this time means it is idle.
     static let idleSeconds: TimeInterval = 5 * 60
+    /// An idle pack's reading can wobble by a tenth.
+    static let workingStepPct = 0.5
     /// A message already on its way when the pack came off must not bring the bolt back.
     static let afterRemovalSeconds: TimeInterval = 15
 
     /// When the pack was last heard from.
     private(set) var heardAt: Date?
-    private(set) var chargePct: Double?
+    private var beganAt: Date?
+    /// The charge the next step is measured from.
+    private var stepFromPct: Double?
     private var movedAt: Date?
     private var endedAt: Date?
 
     /// The pack went on, or the strap reported that charging began.
     mutating func began(at now: Date) {
         endedAt = nil
+        beganAt = now
         movedAt = now
     }
 
-    /// The pack came off, or the strap reported that charging ended.
-    mutating func ended(at now: Date) {
+    /// The strap reported that charging ended; the pack may still be on, so `heardAt` stays.
+    mutating func stopped(at now: Date) {
+        beganAt = nil
+        movedAt = nil
+        endedAt = now
+    }
+
+    /// The pack came off.
+    mutating func removed(at now: Date) {
         self = PackChargeWatch()
         endedAt = now
     }
@@ -38,9 +50,10 @@ struct PackChargeWatch: Equatable {
         if let endedAt, now.timeIntervalSince(endedAt) < Self.afterRemovalSeconds { return false }
         heardAt = now
         if let chargePct {
-            let known = self.chargePct
-            self.chargePct = chargePct
-            if let known, known != chargePct { movedAt = now }
+            // Compared in tenths, the unit the pack reports in.
+            let stepTenths = stepFromPct.map { abs(($0 - chargePct) * 10).rounded() }
+            if let stepTenths, stepTenths >= Self.workingStepPct * 10 { movedAt = now }
+            if stepTenths.map({ $0 >= Self.workingStepPct * 10 }) ?? true { stepFromPct = chargePct }
         }
         // The first message after a connect counts as charging until the charge had time to move. After an
         // explicit end only a moving charge does.
@@ -49,7 +62,8 @@ struct PackChargeWatch: Equatable {
     }
 
     func isCharging(now: Date) -> Bool {
-        guard let heardAt, let movedAt else { return false }
+        // Right after it goes on, the pack has not spoken yet.
+        guard let heardAt = heardAt ?? beganAt, let movedAt else { return false }
         return now.timeIntervalSince(heardAt) < Self.silenceSeconds
             && now.timeIntervalSince(movedAt) < Self.idleSeconds
     }
