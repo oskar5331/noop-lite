@@ -27,6 +27,7 @@ included:
   - App/Sources/BLE/PairingRetry.swift
   - App/Sources/BLE/HistoryLicenseGate.swift
   - App/Sources/BLE/FrameRouter+Power.swift
+  - App/Sources/BLE/PackChargeWatch.swift
   - Packages/WhoopProtocol/Sources/WhoopProtocol/HistoryLicense.swift
   - Packages/WhoopProtocol/Sources/WhoopProtocol/PackRelayEvent.swift
   - AppTests/HistoryLicenseGateTests.swift

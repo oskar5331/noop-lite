@@ -69,18 +69,68 @@ final class PowerEventTests: XCTestCase {
         XCTAssertNil(live.packSocPct)
     }
 
-    func testAPackMessageAnswersOnlyWhileNothingElseHas() {
-        let (live, router) = makeRouter()
-        let relay = frame(2, payload: [1, 0x87, 0x02, 0], type: 54)
-        router.handlePackRelay(relay, now: time + 600)
-        XCTAssertNil(live.charging, "old message")
-        router.handlePackRelay(relay, now: time)
-        XCTAssertEqual(live.charging, true)
-        router.handlePackRelay(relay, now: time)
-        XCTAssertEqual(live.log.filter { $0.contains("Pack: charge report 01870200") }.count, 1, "\(live.log)")
+    private func report(_ tenths: Int, after: Int) -> [UInt8] {
+        frame(2, payload: [1, UInt8(tenths & 0xFF), UInt8(tenths >> 8), 0], type: 54, after: after)
+    }
 
-        live.charging = false
-        router.handlePackRelay(relay, now: time)
-        XCTAssertEqual(live.charging, false, "the strap's own gauge wins")
+    /// The strap's gauge with its charging bit at 0, as in the field log.
+    private func gaugeSaysNo(after: Int) -> [UInt8] {
+        frame(3, payload: [2, 0x52, 0x03, 0, 0, 0xC1, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0], after: after)
+    }
+
+    private func clock(_ after: Int) -> Date { Date(timeIntervalSince1970: TimeInterval(time + after)) }
+
+    private func gauge(_ router: FrameRouter, after: Int) {
+        let raw = gaugeSaysNo(after: after)
+        router.handlePowerEvent("BATTERY_LEVEL(3)", parsed: parseFrame(raw, family: .whoop5), frame: raw, now: clock(after))
+    }
+
+    /// Field log 2026-12-30: the bolt came on with a pack message and went off 8 s later.
+    func testTheGaugeDoesNotSwitchTheBoltOffWhileThePackCharges() {
+        let (live, router) = makeRouter()
+        XCTAssertEqual(parseFrame(gaugeSaysNo(after: 0), family: .whoop5).parsed["battery_charging"]?.intValue, 0)
+        gauge(router, after: 0)
+        XCTAssertEqual(live.charging, false, "no pack: the gauge decides")
+        for step in 0..<40 {
+            router.handlePackRelay(report(220 - step, after: 10 * step + 1), now: clock(10 * step + 1))
+            gauge(router, after: 10 * step + 9)
+            XCTAssertEqual(live.charging, true, "step \(step)")
+        }
+        XCTAssertEqual(live.packSocPct ?? 0, 18.1, accuracy: 0.01)
+        XCTAssertEqual(live.log.filter { $0.contains("Charger: ") }.count, 3, "off, on, one dispute: \(live.log)")
+    }
+
+    func testAPackThatIsOnlyAttachedDoesNotHoldTheBolt() {
+        let (live, router) = makeRouter()
+        for second in stride(from: 0, through: 300, by: 10) {
+            router.handlePackRelay(report(12, after: second), now: clock(second))
+        }
+        gauge(router, after: 301)
+        XCTAssertEqual(live.charging, false)
+    }
+
+    func testRemovalEndsItAtOnceAndALateMessageDoesNotUndoIt() {
+        let (live, router) = makeRouter()
+        router.handlePackRelay(report(220, after: 0), now: clock(0))
+        let raw = frame(packRemoved, after: 5)
+        router.handlePowerEvent("BATTERY_PACK_REMOVED(22)", parsed: parseFrame(raw, family: .whoop5), frame: raw, now: clock(5))
+        router.handlePackRelay(report(219, after: 4), now: clock(6))
+        XCTAssertEqual(live.charging, false)
+        XCTAssertNil(live.packSocPct)
+    }
+
+    func testASilentPackEndsItWithoutARemovalEvent() {
+        let (live, router) = makeRouter()
+        router.handlePackRelay(report(220, after: 0), now: clock(0))
+        XCTAssertFalse(live.packWatch.isCharging(now: clock(60)))
+        router.packFellSilent()
+        XCTAssertEqual(live.charging, false)
+        XCTAssertNil(live.packSocPct)
+    }
+
+    func testAnOldPackMessageIsIgnored() {
+        let (live, router) = makeRouter()
+        router.handlePackRelay(report(220, after: 0), now: clock(600))
+        XCTAssertNil(live.charging)
     }
 }
