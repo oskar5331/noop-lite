@@ -9,7 +9,10 @@ extension FrameRouter {
     /// `ev` is "NAME(rawValue)". The caller has checked that the frame is intact and not replayed history.
     func handlePowerEvent(_ ev: String, parsed: ParsedFrame, frame: [UInt8]) {
         let at = parsed.parsed["event_timestamp"]?.intValue ?? state.lastPowerEventAt
-        guard Self.isPowerEvent(ev, frame), at >= state.lastPowerEventAt else { return }
+        // A replay is at most the live window old; a bigger step back is the strap's clock being set right.
+        let behindSeconds = state.lastPowerEventAt - at
+        guard Self.isPowerEvent(ev, frame),
+              behindSeconds <= 0 || behindSeconds > Self.liveGestureWindowSeconds else { return }
         state.lastPowerEventAt = at
         if ev.hasPrefix("BATTERY_LEVEL") {
             // The strap's own gauge, about every 8 minutes: the authority on whether it is charging.
